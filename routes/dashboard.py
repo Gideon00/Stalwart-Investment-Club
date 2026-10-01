@@ -47,14 +47,11 @@ def view_dashboard():
             -- Cash Inflows
             (SELECT COALESCE(SUM(amount), 0) FROM contributions) +
             (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = FALSE) +
-            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type = 'repayment') -
+            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('repayment', 'borrowing')) -
             
-            -- Cash Outflows (Loan Disbursements)
-            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type = 'loan_disbursement') -
-            
-            -- Cash Outflows (Non-refunded fee expenses borne by the group/organization)
-            (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = TRUE)
-            
+            -- Cash Outflows
+            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('loan_disbursement', 'borrowing_repayment')) -
+            (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = TRUE)       
         AS available;
     """)
     available_cash = res_available[0]['available']
