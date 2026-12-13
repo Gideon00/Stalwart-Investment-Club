@@ -32,6 +32,7 @@ def view_dashboard():
     """)
     profit = res_profit[0]['total']
 
+<<<<<<< HEAD
     # Profit this week — PostgreSQL interval syntax
     res_profit_week = db.execute("""
         SELECT COALESCE(SUM(interest_amount), 0) as total
@@ -40,18 +41,37 @@ def view_dashboard():
         AND created_at >= CURRENT_DATE - INTERVAL '7 days'
     """)
     profit_week = res_profit_week[0]['total']
+=======
+    # Total loans disbursed (all time)
+    res_disbursed = db.execute("""
+        SELECT COALESCE(SUM(amount), 0) AS total
+        FROM transactions
+        WHERE transaction_type = 'loan_disbursement'
+    """)
+
+    total_disbursed = res_disbursed[0]['total']
+>>>>>>> master
 
     # Available cash
     res_available = db.execute("""
         SELECT
             -- Cash Inflows
             (SELECT COALESCE(SUM(amount), 0) FROM contributions) +
+<<<<<<< HEAD
             (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = FALSE) +
             (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('repayment', 'borrowing')) -
             
             -- Cash Outflows
             (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('loan_disbursement', 'borrowing_repayment')) -
             (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = TRUE)       
+=======
+            (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = TRUE) +
+            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('repayment', 'borrowing')) -
+            
+            -- Cash Outflows
+            (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE transaction_type IN ('loan_disbursement', 'borrowing_repayment', 'expense')) -
+            (SELECT COALESCE(SUM(amount), 0) FROM fees WHERE is_refunded = FALSE)       
+>>>>>>> master
         AS available;
     """)
     available_cash = res_available[0]['available']
@@ -97,7 +117,11 @@ def view_dashboard():
         total_capital=total_capital,
         loan_stats=loan_stats,
         profit=profit,
+<<<<<<< HEAD
         profit_week=profit_week,
+=======
+        total_disbursed=total_disbursed,
+>>>>>>> master
         available_cash=available_cash,
         liquidity_pct=liquidity_pct,
         overdue_count=overdue_count,
@@ -105,4 +129,8 @@ def view_dashboard():
         member_count=member_count,
         today=date.today().strftime('%B %d, %Y'),
         active_page='dashboard'
+<<<<<<< HEAD
     )
+=======
+    )
+>>>>>>> master

@@ -1,4 +1,8 @@
 import os
+<<<<<<< HEAD
+=======
+from decimal import Decimal, ROUND_HALF_UP
+>>>>>>> master
 from datetime import date, datetime, timedelta
 from flask import Blueprint, render_template, request, redirect, session, url_for, flash
 from helpers import admin_required, get_db, login_required
@@ -22,7 +26,11 @@ def resolve_loan_status(amount_paid, total_repayable, due_date):
         due = due_date
 
     today = date.today()
+<<<<<<< HEAD
 
+=======
+    
+>>>>>>> master
     if today > due:
         days_overdue = (today - due).days
         return 'defaulted' if days_overdue > 33 else 'overdue'
@@ -88,6 +96,13 @@ def view_loans():
                     correct_status, loan_dict['loan_id']
                 )
                 loan_dict['status'] = correct_status
+<<<<<<< HEAD
+=======
+            
+            # Exclude completed loans from the displayed portfolio
+            if correct_status.lower() == 'completed':
+                continue
+>>>>>>> master
 
             status_lower = loan_dict['status'].lower()
             principal = loan_dict['principal']
@@ -165,7 +180,10 @@ def view_loans():
         flash(f"Failed to load loans: {str(e)}", "error")
         return render_template('loans.html', active_page='loans', loans=[], total_balance=0.0)
 
+<<<<<<< HEAD
 
+=======
+>>>>>>> master
 @loans_bp.route('/loans/add', methods=['GET', 'POST'])
 @admin_required
 def add_loan():
@@ -200,6 +218,10 @@ def add_loan():
                     return redirect(url_for('loans.add_loan'))
 
                 borrower_name = res_borrower[0]['full_name']
+<<<<<<< HEAD
+=======
+
+>>>>>>> master
             else:
                 borrower_name = request.form.get('full_name', '').strip().title()
                 phone = request.form.get('phone', '').strip()
@@ -300,6 +322,10 @@ def add_loan():
 
     return render_template('add_loan.html', active_page='loans', existing_borrowers=historical_borrowers_list)
 
+<<<<<<< HEAD
+=======
+
+>>>>>>> master
 @loans_bp.route('/loans/<int:loan_id>/repayment', methods=['GET', 'POST'])
 @admin_required
 def record_repayment(loan_id):
@@ -419,3 +445,240 @@ def record_repayment(loan_id):
     """, loan_id)
 
     return render_template('record_repayment.html', loan=loan, repayment_history=repayment_history)
+<<<<<<< HEAD
+=======
+
+
+@loans_bp.route('/loans/<int:loan_id>/rollover', methods=['POST'])
+@admin_required
+def roll_over_loan(loan_id):
+
+    db = get_db()
+
+    try:
+        # =====================================================
+        # 1. FETCH THE EXISTING LOAN
+        # =====================================================
+
+        res_loan = db.execute("""
+            SELECT
+                id,
+                principal,
+                interest_rate,
+                interest_amount,
+                total_repayable,
+                amount_paid,
+                balance_remaining,
+                status,
+                borrower_id
+            FROM loans
+            WHERE id = %s
+        """, loan_id)
+
+        loan = res_loan[0] if res_loan else None
+
+        if not loan:
+            flash("Loan not found.", "error")
+            # return redirect(url_for('loans.index'))
+            return redirect(url_for('loans.view_loans'))
+
+        # Completed loans cannot be rolled over
+        if loan['status'] == 'completed':
+            flash("A completed loan cannot be rolled over.", "error")
+            return redirect(url_for(
+                'loans.record_repayment',
+                loan_id=loan_id
+            ))
+
+        # =====================================================
+        # 2. CALCULATE THE OUTSTANDING AMOUNT
+        # =====================================================
+
+        total_repayable = Decimal(str(loan['total_repayable']))
+        amount_paid = Decimal(str(loan['amount_paid']))
+        interest_rate = Decimal(str(loan['interest_rate']))
+
+        money = Decimal('0.01')
+
+        # Outstanding balance includes unpaid principal
+        # and unpaid interest.
+        amount_rolled = (
+            total_repayable - amount_paid
+        ).quantize(money, rounding=ROUND_HALF_UP)
+
+        if amount_rolled <= 0:
+            flash("There is no outstanding balance to roll over.", "error")
+            return redirect(url_for(
+                'loans.record_repayment',
+                loan_id=loan_id
+            ))
+
+        if interest_rate < 0:
+            flash("Invalid loan interest rate.", "error")
+            return redirect(url_for(
+                'loans.record_repayment',
+                loan_id=loan_id
+            ))
+
+        # =====================================================
+        # 3. CALCULATE NEW INTEREST AND REPAYABLE AMOUNT
+        # =====================================================
+
+        new_interest = (
+            amount_rolled * interest_rate / Decimal('100')
+        ).quantize(money, rounding=ROUND_HALF_UP)
+
+        new_repayable = (
+            amount_rolled + new_interest
+        ).quantize(money, rounding=ROUND_HALF_UP)
+
+        # =====================================================
+        # 4. DETERMINE ROLLOVER NUMBER
+        # =====================================================
+
+        res_roll = db.execute("""
+            SELECT COALESCE(MAX(roll_num), 0) + 1 AS next_roll
+            FROM roll_over
+            WHERE loan_id = %s
+        """, loan_id)
+
+        roll_num = res_roll[0]['next_roll']
+
+        # =====================================================
+        # 5. SET NEW REPAYMENT PERIOD
+        # =====================================================
+
+        rollover_date = date.today()
+        new_due_date = rollover_date + timedelta(days=30)
+
+        previous_status = loan['status']
+        new_status = 'active'
+
+        user_id = session.get('user_id')
+
+        # =====================================================
+        # 6. CONVERT DECIMAL VALUES FOR CS50 SQL
+        # =====================================================
+
+        # Keep Decimal for calculations.
+        # Convert to strings only when passing monetary
+        # values into db.execute().
+
+        amount_paid_db = str(amount_paid)
+        amount_rolled_db = str(amount_rolled)
+        interest_rate_db = str(interest_rate)
+        new_interest_db = str(new_interest)
+        new_repayable_db = str(new_repayable)
+
+        # =====================================================
+        # 7. INSERT ROLLOVER HISTORY
+        # =====================================================
+
+        db.execute("""
+            INSERT INTO roll_over (
+                loan_id,
+                roll_num,
+                amount_paid,
+                amount_rolled,
+                interest_rate,
+                new_interest,
+                new_repayable,
+                rollover_date,
+                previous_status,
+                new_status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+            loan_id,
+            roll_num,
+            amount_paid_db,
+            amount_rolled_db,
+            interest_rate_db,
+            new_interest_db,
+            new_repayable_db,
+            rollover_date,
+            previous_status,
+            new_status
+        )
+
+        # =====================================================
+        # 8. UPDATE THE EXISTING LOAN
+        # =====================================================
+
+        db.execute("""
+            UPDATE loans
+            SET
+                principal = %s,
+                interest_amount = %s,
+                total_repayable = %s,
+                amount_paid = 0,
+                balance_remaining = %s,
+                loan_start_date = %s,
+                due_date = %s,
+                status = 'active'
+            WHERE id = %s
+        """,
+            amount_rolled_db,
+            new_interest_db,
+            new_repayable_db,
+            new_repayable_db,
+            rollover_date,
+            new_due_date,
+            loan_id
+        )
+
+        # =====================================================
+        # 9. RECORD THE ROLLOVER IN TRANSACTIONS
+        # =====================================================
+
+        description = (
+            f"Loan rollover #{roll_num}. "
+            f"Outstanding balance rolled over: ₦{amount_rolled:,.2f}. "
+            f"New interest: ₦{new_interest:,.2f}."
+        )
+
+        db.execute("""
+            INSERT INTO transactions (
+                transaction_type,
+                amount,
+                description,
+                reference_id,
+                reference_table,
+                created_by
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+            'rollover',
+            amount_rolled_db,
+            description,
+            loan_id,
+            'loans',
+            user_id
+        )
+
+        # =====================================================
+        # 10. SUCCESS MESSAGE
+        # =====================================================
+
+        flash(
+            f"Loan successfully rolled over! "
+            f"Rollover #{roll_num}. "
+            f"New repayable amount: ₦{new_repayable:,.2f}. "
+            f"New due date: {new_due_date.strftime('%d %b %Y')}.",
+            "success"
+        )
+
+        return redirect(url_for(
+            'loans.record_repayment',
+            loan_id=loan_id
+        ))
+
+    except Exception as e:
+
+        flash(f"Rollover failed: {str(e)}", "error")
+
+        return redirect(url_for(
+            'loans.record_repayment',
+            loan_id=loan_id
+        ))
+>>>>>>> master

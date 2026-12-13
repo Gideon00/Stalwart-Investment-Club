@@ -1,10 +1,15 @@
 {% extends 'layout.html' %}
 
+<<<<<<< HEAD
 {% block title %}Monthly Reports | Stalwart Club{% endblock %}
+=======
+{% block title %}Reports | Stalwart Club{% endblock %}
+>>>>>>> master
 {% block page_heading %}Reports{% endblock %}
 
 {% block content %}
 
+<<<<<<< HEAD
 {# ── Month selector ── #}
 <section class="mb-lg flex flex-col md:flex-row items-center justify-between gap-md bg-surface-container-lowest p-md rounded-xl shadow-sm">
     <div>
@@ -20,11 +25,85 @@
                         <option value="{{ opt.value }}" {% if opt.value == month_str %}selected{% endif %}>
                             {{ opt.label }}
                         </option>
+=======
+{# ── Helpers ─────────────────────────────────────────────────────────────── #}
+
+{% macro status_badge(status) %}
+    {% set s = (status or 'active')|lower %}
+    {% if s == 'completed' %}
+        <span class="px-2 py-1 bg-secondary-container text-on-secondary-container rounded-full text-[11px] font-semibold">Completed</span>
+    {% elif s == 'overdue' %}
+        <span class="px-2 py-1 bg-error-container text-on-error-container rounded-full text-[11px] font-semibold">Overdue</span>
+    {% elif s == 'defaulted' %}
+        <span class="px-2 py-1 bg-inverse-surface text-inverse-on-surface rounded-full text-[11px] font-semibold">Defaulted</span>
+    {% else %}
+        <span class="px-2 py-1 bg-primary-fixed text-primary rounded-full text-[11px] font-semibold">Active</span>
+    {% endif %}
+{% endmacro %}
+
+{% macro delta(pct, current_value, prev_label) %}
+    {% if pct is none %}
+        <span class="font-body-sm text-on-surface-variant text-[12px]">
+            {{ 'Nothing recorded in ' ~ prev_label if current_value > 0 else 'Nothing in ' ~ prev_label ~ ' either' }}
+        </span>
+    {% else %}
+        <span class="inline-flex items-center gap-xs font-body-sm text-on-surface-variant text-[12px]">
+            <span class="material-symbols-outlined text-[14px]">{{ 'trending_up' if pct >= 0 else 'trending_down' }}</span>
+            {{ '%.0f'|format(pct|abs) }}% {{ 'higher' if pct >= 0 else 'lower' }} than {{ prev_label }}
+        </span>
+    {% endif %}
+{% endmacro %}
+
+{% macro th(label, right=false) %}
+    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px] {{ 'text-right' if right }}">{{ label }}</th>
+{% endmacro %}
+
+{% macro loan_ref(id) %}STW-{{ '%04d'|format(id) }}-LO{% endmacro %}
+
+<style>
+    @media print {
+        .no-print { display: none !important; }
+        .print-break { break-inside: avoid; }
+    }
+</style>
+
+{% if report_failed %}
+
+<section class="bg-surface-container-lowest p-lg rounded-xl shadow-sm text-center">
+    <span class="material-symbols-outlined text-error text-[32px]">error</span>
+    <h2 class="font-headline-md text-on-surface font-semibold mt-sm">The report couldn’t be built</h2>
+    <p class="font-body-sm text-on-surface-variant mt-xs">See the message above, then reload the page.</p>
+</section>
+
+{% else %}
+
+{# ── Period bar ──────────────────────────────────────────────────────────── #}
+<section class="mb-lg flex flex-col md:flex-row md:items-center justify-between gap-md bg-surface-container-lowest p-md rounded-xl shadow-sm">
+    <div>
+        <h2 class="font-headline-md text-on-surface font-semibold">{{ month_label }}</h2>
+        <p class="font-body-sm text-on-surface-variant">Monthly activity, with the fund’s position as of today</p>
+    </div>
+    <div class="flex items-center gap-sm no-print">
+        <a href="{{ url_for('reports.view_reports', month=prev_month, basis=basis) }}"
+           class="h-10 w-10 flex items-center justify-center rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors"
+           aria-label="Previous month: {{ prev_month_label }}">
+            <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+        </a>
+
+        <form method="GET" action="{{ url_for('reports.view_reports') }}" class="flex items-center">
+            <input type="hidden" name="basis" value="{{ basis }}">
+            <div class="relative">
+                <select name="month" onchange="this.form.submit()" aria-label="Choose month"
+                        class="h-10 px-md pr-10 rounded-lg border-none bg-surface-container-low text-on-surface appearance-none cursor-pointer font-label-md focus:ring-2 focus:ring-primary/20">
+                    {% for opt in month_options %}
+                        <option value="{{ opt.value }}" {% if opt.value == month_str %}selected{% endif %}>{{ opt.label }}</option>
+>>>>>>> master
                     {% endfor %}
                 </select>
                 <span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-outline text-[18px]">expand_more</span>
             </div>
         </form>
+<<<<<<< HEAD
     </div>
 </section>
 
@@ -69,13 +148,340 @@
 </div>
 
 {# ── Contributions table ── #}
+=======
+
+        {% if next_month %}
+        <a href="{{ url_for('reports.view_reports', month=next_month, basis=basis) }}"
+           class="h-10 w-10 flex items-center justify-center rounded-lg bg-surface-container-low hover:bg-surface-container-high transition-colors"
+           aria-label="Next month">
+            <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+        </a>
+        {% endif %}
+
+        <button type="button" onclick="window.print()"
+                class="h-10 flex items-center gap-xs px-md rounded-lg bg-surface-container-low hover:bg-surface-container-high font-label-md text-on-surface transition-all active:scale-95">
+            <span class="material-symbols-outlined text-[18px]">print</span>
+            Print
+        </button>
+    </div>
+</section>
+
+{% if not recon.ok %}
+<section class="mb-lg p-md rounded-xl bg-error-container text-on-error-container flex items-start gap-sm" role="alert">
+    <span class="material-symbols-outlined">rule</span>
+    <div>
+        <p class="font-label-md font-semibold">Repayment records don’t match</p>
+        <p class="font-body-sm">
+            The ledger shows {{ recon.ledger|naira }} repaid, but the loan records add up to {{ recon.loan_side|naira }}
+            (a difference of {{ recon.diff|naira }}). Interest figures may be off until this is sorted out.
+        </p>
+    </div>
+</section>
+{% endif %}
+
+{# ── This month at a glance ──────────────────────────────────────────────── #}
+<div class="grid grid-cols-2 lg:grid-cols-3 gap-md mb-lg">
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 border-secondary shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Contributions</p>
+        <p class="font-numeric-data text-headline-md text-secondary font-semibold">{{ current.contributions|naira }}</p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">{{ current.contribution_count }} payment{{ 's' if current.contribution_count != 1 }}</p>
+        <div class="mt-xs">{{ delta(deltas.contributions, current.contributions, prev_month_label) }}</div>
+    </div>
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 border-error shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Lent out</p>
+        <p class="font-numeric-data text-headline-md text-error font-semibold">{{ current.disbursed|naira }}</p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">{{ current.disbursed_count }} new loan{{ 's' if current.disbursed_count != 1 }}{% if rollovers %} · {{ rollovers|length }} rolled over{% endif %}</p>
+        <div class="mt-xs">{{ delta(deltas.disbursed, current.disbursed, prev_month_label) }}</div>
+    </div>
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 border-primary shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Repayments received</p>
+        <p class="font-numeric-data text-headline-md text-primary font-semibold">{{ current.repayments|naira }}</p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">{{ current.repayment_count }} payment{{ 's' if current.repayment_count != 1 }}</p>
+        <div class="mt-xs">{{ delta(deltas.repayments, current.repayments, prev_month_label) }}</div>
+    </div>
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 border-tertiary-container shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Interest collected</p>
+        <p class="font-numeric-data text-on-surface font-semibold">{{ current.interest|naira }}</p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">{{ current.principal_repaid|naira }} of repayments was principal</p>
+        <div class="mt-xs">{{ delta(deltas.interest, current.interest, prev_month_label) }}</div>
+    </div>
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 border-outline shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Fees not yet refunded</p>
+        <p class="font-numeric-data text-on-surface font-semibold">{{ current.net_fees|naira }}</p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">{{ current.fees_collected|naira }} charged, {{ current.fees_refunded|naira }} refunded</p>
+    </div>
+
+    <div class="bg-surface-container-lowest p-md rounded-xl border-l-4 {{ 'border-secondary' if current.net_movement >= 0 else 'border-error' }} shadow-sm print-break">
+        <p class="font-label-md text-on-surface-variant text-[12px] mb-xs">Net cash movement</p>
+        <p class="font-numeric-data font-semibold {{ 'text-secondary' if current.net_movement >= 0 else 'text-error' }}">
+            {% if current.net_movement >= 0 %}+{% endif %}{{ current.net_movement|naira }}
+        </p>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-xs">After loans out, expenses, withdrawals and fees</p>
+    </div>
+</div>
+
+{# ── Trend + fund position ───────────────────────────────────────────────── #}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-md mb-lg">
+
+    <section class="lg:col-span-2 bg-surface-container-lowest rounded-xl shadow-sm p-lg print-break">
+        <div class="flex flex-wrap items-center justify-between gap-sm mb-md">
+            <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+                <span class="material-symbols-outlined text-primary">bar_chart</span>
+                Cash in and out, 12 months
+            </h3>
+            <div class="flex items-center gap-md font-body-sm text-on-surface-variant text-[12px]">
+                <span class="flex items-center gap-xs"><span class="inline-block w-3 h-3 rounded-sm bg-secondary"></span>Contributions and repayments</span>
+                <span class="flex items-center gap-xs"><span class="inline-block w-3 h-3 rounded-sm bg-error/70"></span>Lent out</span>
+            </div>
+        </div>
+
+        <div class="flex gap-xs">
+            {% for p in trend %}
+            <a href="{{ url_for('reports.view_reports', month=p.key, basis=basis) }}"
+               title="{{ p.full_label }} · In: {{ p.money_in|naira }} · Lent out: {{ p.money_out|naira }} · Interest: {{ p.interest|naira }}"
+               class="flex-1 min-w-0 flex flex-col items-center rounded-lg px-[2px] pt-sm pb-xs hover:bg-surface-container-low transition-colors {{ 'bg-surface-container-low' if p.selected }}"
+               {% if p.selected %}aria-current="true"{% endif %}>
+                <div class="h-40 w-full flex items-end justify-center gap-[2px]">
+                    <div class="w-full max-w-[14px] rounded-t bg-secondary" style="height: {{ p.in_pct }}%"></div>
+                    <div class="w-full max-w-[14px] rounded-t bg-error/70" style="height: {{ p.out_pct }}%"></div>
+                </div>
+                <span class="mt-xs font-label-md text-[11px] {{ 'text-on-surface font-semibold' if p.selected else 'text-on-surface-variant' }}">{{ p.label }}</span>
+                <span class="font-body-sm text-[10px] text-outline h-3">{{ p.year }}</span>
+            </a>
+            {% endfor %}
+        </div>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-sm no-print">Select a month to open its detail below.</p>
+    </section>
+
+    <section class="bg-surface-container-lowest rounded-xl shadow-sm p-lg print-break">
+        <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm mb-md">
+            <span class="material-symbols-outlined text-secondary">account_balance</span>
+            The fund today
+        </h3>
+        <dl class="divide-y divide-outline-variant">
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Cash at hand</dt>
+                <dd class="font-numeric-data text-on-surface font-semibold">{{ fund.cash_at_hand|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Owed by borrowers</dt>
+                <dd class="font-numeric-data text-on-surface font-semibold">{{ portfolio.outstanding|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Total contributed</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.contributions_total|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Interest collected to date</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.interest_total|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Bank charges not refunded</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.bank_charges|naira }}</dd>
+            </div>
+        </dl>
+        <div class="mt-md">
+            <div class="flex justify-between font-body-sm text-on-surface-variant text-[12px] mb-xs">
+                <span>Share of the pool that is lent out</span>
+                <span>{{ '%.0f'|format(fund.lent_out_pct) }}%</span>
+            </div>
+            <div class="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                <div class="h-full bg-primary" style="width: {{ '%.1f'|format(fund.lent_out_pct) }}%"></div>
+            </div>
+        </div>
+    </section>
+</div>
+
+{# ── Loan book health ────────────────────────────────────────────────────── #}
+<section class="bg-surface-container-lowest rounded-xl shadow-sm p-lg mb-lg print-break">
+    <div class="flex flex-wrap items-start justify-between gap-md mb-md">
+        <div>
+            <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+                <span class="material-symbols-outlined text-error">monitor_heart</span>
+                Loan book health
+            </h3>
+            <p class="font-body-sm text-on-surface-variant">
+                {{ '%.0f'|format(portfolio.at_risk_pct) }}% of what’s owed ({{ portfolio.at_risk|naira }}) is overdue or defaulted.
+                {{ portfolio.completed_count }} loan{{ 's' if portfolio.completed_count != 1 }} fully repaid so far.
+            </p>
+        </div>
+        {% if portfolio.due_soon_count %}
+        <div class="px-md py-sm rounded-lg bg-surface-container-low">
+            <p class="font-label-md text-on-surface">{{ portfolio.due_soon_count }} loan{{ 's' if portfolio.due_soon_count != 1 }} due within 7 days</p>
+            <p class="font-body-sm text-on-surface-variant text-[12px]">{{ portfolio.due_soon_amount|naira }} to collect</p>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if portfolio.outstanding > 0 %}
+    <div class="flex h-3 rounded-full overflow-hidden bg-surface-container-low" role="img"
+         aria-label="Outstanding balance by loan status">
+        {% for s in portfolio.segments if s.pct > 0 %}
+            <div class="{{ s.css }}" style="width: {{ '%.2f'|format(s.pct) }}%"></div>
+        {% endfor %}
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-md mt-md">
+        {% for s in portfolio.segments %}
+        <div class="flex items-start gap-sm">
+            <span class="inline-block w-3 h-3 mt-1 rounded-sm {{ s.css }}"></span>
+            <div>
+                <p class="font-label-md text-on-surface">{{ s.label }}</p>
+                <p class="font-numeric-data text-on-surface">{{ s.amount|naira }}</p>
+                <p class="font-body-sm text-on-surface-variant text-[12px]">{{ s.count }} loan{{ 's' if s.count != 1 }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="font-body-sm text-on-surface-variant">No loans are outstanding right now.</p>
+    {% endif %}
+
+    {% if portfolio.attention %}
+    <div class="mt-lg">
+        <h4 class="font-label-md text-on-surface font-semibold mb-sm">Chase these first</h4>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-surface-container-low border-b border-outline-variant">
+                        {{ th('Borrower') }}
+                        {{ th('Loan') }}
+                        {{ th('Owes', true) }}
+                        {{ th('Days late', true) }}
+                        {{ th('Rolled over', true) }}
+                        {{ th('Status') }}
+                        {{ th('Phone') }}
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant">
+                    {% for r in portfolio.attention %}
+                    <tr class="hover:bg-surface-container-low transition-colors">
+                        <td class="px-lg py-md font-body-sm text-on-surface">{{ r.borrower_name }}</td>
+                        <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ loan_ref(r.loan_id) }}</td>
+                        <td class="px-lg py-md font-numeric-data text-error text-right">{{ r.balance|naira }}</td>
+                        <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ r.days_overdue }}</td>
+                        <td class="px-lg py-md font-body-sm text-on-surface-variant text-right">{{ r.rollovers or '—' }}</td>
+                        <td class="px-lg py-md">{{ status_badge(r.status) }}</td>
+                        <td class="px-lg py-md font-body-sm">
+                            {% if r.phone %}<a class="text-primary hover:underline" href="tel:{{ r.phone }}">{{ r.phone }}</a>{% else %}<span class="text-on-surface-variant">—</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</section>
+
+{# ── Interest and dividends ──────────────────────────────────────────────── #}
+<div class="grid grid-cols-1 lg:grid-cols-5 gap-md mb-lg">
+
+    <section class="lg:col-span-2 bg-surface-container-lowest rounded-xl shadow-sm p-lg print-break">
+        <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm mb-md">
+            <span class="material-symbols-outlined text-tertiary-container">percent</span>
+            Income to share
+        </h3>
+        <dl class="divide-y divide-outline-variant">
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Interest from rolled-over cycles</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.rollover_interest|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Interest from current cycles</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.current_interest|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-label-md text-on-surface font-semibold">Interest collected</dt>
+                <dd class="font-numeric-data text-on-surface font-semibold">{{ fund.shareable_interest|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-body-sm text-on-surface-variant">Paid above what was owed</dt>
+                <dd class="font-numeric-data text-on-surface">{{ fund.overpayments|naira }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-label-md text-on-surface font-semibold">Interest plus overpayments</dt>
+                <dd class="font-numeric-data text-on-surface font-semibold">{{ fund.shareable_with_overpayments|naira }}</dd>
+            </div>
+        </dl>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-md">
+            Part-payments count as interest first, so this includes interest on loans whose principal hasn’t come back yet.
+        </p>
+    </section>
+
+    <section class="lg:col-span-3 bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden print-break">
+        <div class="flex flex-wrap items-center justify-between gap-sm px-lg py-md border-b border-outline-variant">
+            <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+                <span class="material-symbols-outlined text-secondary">groups</span>
+                Dividend preview
+            </h3>
+            <div class="flex rounded-lg bg-surface-container-low p-[2px] font-label-md text-[12px] no-print" role="group" aria-label="Income to divide">
+                <a href="{{ url_for('reports.view_reports', month=month_str, basis='interest') }}"
+                   class="px-md py-xs rounded-md {{ 'bg-surface-container-lowest text-on-surface shadow-sm' if basis == 'interest' else 'text-on-surface-variant' }}">Interest only</a>
+                <a href="{{ url_for('reports.view_reports', month=month_str, basis='with_overpayments') }}"
+                   class="px-md py-xs rounded-md {{ 'bg-surface-container-lowest text-on-surface shadow-sm' if basis == 'with_overpayments' else 'text-on-surface-variant' }}">With overpayments</a>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-surface-container-low border-b border-outline-variant">
+                        {{ th('Member') }}
+                        {{ th('Contributed', true) }}
+                        {{ th('Share', true) }}
+                        {{ th('Dividend', true) }}
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-outline-variant">
+                    {% for d in dividends %}
+                    <tr class="hover:bg-surface-container-low transition-colors">
+                        <td class="px-lg py-md font-body-sm text-on-surface">{{ d.name }}</td>
+                        <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ d.contributed|naira }}</td>
+                        <td class="px-lg py-md font-body-sm text-on-surface-variant text-right">{{ '%.1f'|format(d.share_pct) }}%</td>
+                        <td class="px-lg py-md font-numeric-data text-secondary text-right">{{ d.dividend|naira }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">No contributions recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+                {% if dividends %}
+                <tfoot>
+                    <tr class="border-t border-outline-variant bg-surface-container-low">
+                        <td class="px-lg py-md font-label-md text-on-surface font-semibold">Total</td>
+                        <td class="px-lg py-md font-numeric-data text-on-surface font-semibold text-right">{{ dividend_base|naira }}</td>
+                        <td class="px-lg py-md"></td>
+                        <td class="px-lg py-md font-numeric-data text-secondary font-semibold text-right">{{ dividend_pool|naira }}</td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+        <p class="font-body-sm text-on-surface-variant text-[12px] px-lg py-md">
+            Split by each member’s total contributions. It doesn’t account for how long the money was in the fund.
+        </p>
+    </section>
+</div>
+
+{# ── Detail for the month ────────────────────────────────────────────────── #}
+<h2 class="font-headline-md text-on-surface font-semibold mb-md">{{ month_label }} in detail</h2>
+
+{# Contributions #}
+>>>>>>> master
 <div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-lg">
     <div class="flex items-center justify-between px-lg py-md border-b border-outline-variant">
         <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
             <span class="material-symbols-outlined text-secondary">savings</span>
             Contributions
         </h3>
+<<<<<<< HEAD
         <a href="{{ url_for('reports.download_contributions', month=month_str) }}">
+=======
+        <a href="{{ url_for('reports.download_contributions', month=month_str) }}" class="no-print">
+>>>>>>> master
             <button class="flex items-center gap-xs px-md py-sm bg-surface-container-low hover:bg-surface-container-high rounded-lg font-label-md text-on-surface transition-all active:scale-95">
                 <span class="material-symbols-outlined text-[18px]">download</span>
                 Download CSV
@@ -86,17 +492,27 @@
         <table class="w-full text-left border-collapse">
             <thead>
                 <tr class="bg-surface-container-low border-b border-outline-variant">
+<<<<<<< HEAD
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Member Name</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px] text-right">Amount</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Payment Method</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Reference</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Date</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Notes</th>
+=======
+                    {{ th('Member') }}
+                    {{ th('Amount', true) }}
+                    {{ th('Payment method') }}
+                    {{ th('Reference') }}
+                    {{ th('Date') }}
+                    {{ th('Notes') }}
+>>>>>>> master
                 </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant">
                 {% for row in contributions %}
                 <tr class="hover:bg-surface-container-low transition-colors">
+<<<<<<< HEAD
                     <td class="px-lg py-md font-body-sm text-on-surface">{{ row['member_name'] }}</td>
                     <td class="px-lg py-md font-numeric-data text-secondary text-right">
                         ₦{{ "{:,.2f}".format(row['amount']) }}
@@ -166,12 +582,24 @@
                 <tr><td colspan="6" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">
                     No loans disbursed in {{ month_label }}.
                 </td></tr>
+=======
+                    <td class="px-lg py-md font-body-sm text-on-surface">{{ row.member_name }}</td>
+                    <td class="px-lg py-md font-numeric-data text-secondary text-right">{{ row.amount|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.payment_method or '—' }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.reference or '—' }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.contribution_date|dmy }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant italic text-[13px]">{{ row.notes or '' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">No contributions were recorded in {{ month_label }}.</td></tr>
+>>>>>>> master
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
 
+<<<<<<< HEAD
 {# ── Repayments table ── #}
 <div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-lg">
     <div class="flex items-center justify-between px-lg py-md border-b border-outline-variant">
@@ -180,6 +608,16 @@
             Repayments Received
         </h3>
         <a href="{{ url_for('reports.download_repayments', month=month_str) }}">
+=======
+{# Loans disbursed #}
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-lg">
+    <div class="flex items-center justify-between px-lg py-md border-b border-outline-variant">
+        <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+            <span class="material-symbols-outlined text-error">outbound</span>
+            Loans disbursed
+        </h3>
+        <a href="{{ url_for('reports.download_loans', month=month_str) }}" class="no-print">
+>>>>>>> master
             <button class="flex items-center gap-xs px-md py-sm bg-surface-container-low hover:bg-surface-container-high rounded-lg font-label-md text-on-surface transition-all active:scale-95">
                 <span class="material-symbols-outlined text-[18px]">download</span>
                 Download CSV
@@ -190,16 +628,77 @@
         <table class="w-full text-left border-collapse">
             <thead>
                 <tr class="bg-surface-container-low border-b border-outline-variant">
+<<<<<<< HEAD
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Borrower</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px] text-right">Amount Paid</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px] text-right">Balance Remaining</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Date</th>
                     <th class="px-lg py-md font-label-md text-on-surface-variant uppercase tracking-wider text-[11px]">Loan Status</th>
+=======
+                    {{ th('Borrower') }}
+                    {{ th('Loan') }}
+                    {{ th('Disbursed', true) }}
+                    {{ th('Date') }}
+                    {{ th('Owed now', true) }}
+                    {{ th('Due') }}
+                    {{ th('Status') }}
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+                {% for row in disbursements %}
+                <tr class="hover:bg-surface-container-low transition-colors">
+                    <td class="px-lg py-md font-body-sm text-on-surface">{{ row.borrower_name }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ loan_ref(row.loan_id) }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.disbursed|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.created_at|dmy }}</td>
+                    <td class="px-lg py-md font-numeric-data text-error text-right">{{ row.balance_now|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">
+                        {{ row.due_date|dmy }}
+                        {% if row.rollovers %}<span class="ml-xs text-[11px] text-outline">rolled over ×{{ row.rollovers }}</span>{% endif %}
+                    </td>
+                    <td class="px-lg py-md">{{ status_badge(row.status) }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">No loans were disbursed in {{ month_label }}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{# Repayments #}
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-lg">
+    <div class="flex items-center justify-between px-lg py-md border-b border-outline-variant">
+        <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+            <span class="material-symbols-outlined text-primary">payments</span>
+            Repayments received
+        </h3>
+        <a href="{{ url_for('reports.download_repayments', month=month_str) }}" class="no-print">
+            <button class="flex items-center gap-xs px-md py-sm bg-surface-container-low hover:bg-surface-container-high rounded-lg font-label-md text-on-surface transition-all active:scale-95">
+                <span class="material-symbols-outlined text-[18px]">download</span>
+                Download CSV
+            </button>
+        </a>
+    </div>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                    {{ th('Borrower') }}
+                    {{ th('Loan') }}
+                    {{ th('Paid', true) }}
+                    {{ th('Interest', true) }}
+                    {{ th('Principal', true) }}
+                    {{ th('Date') }}
+                    {{ th('Owed now', true) }}
+                    {{ th('Status') }}
+>>>>>>> master
                 </tr>
             </thead>
             <tbody class="divide-y divide-outline-variant">
                 {% for row in repayments %}
                 <tr class="hover:bg-surface-container-low transition-colors">
+<<<<<<< HEAD
                     <td class="px-lg py-md font-body-sm text-on-surface">{{ row['borrower_name'] }}</td>
                     <td class="px-lg py-md font-numeric-data text-primary text-right">₦{{ "{:,.2f}".format(row['amount']) }}</td>
                     <td class="px-lg py-md font-numeric-data text-error text-right">₦{{ "{:,.2f}".format(row['balance_remaining']) }}</td>
@@ -218,10 +717,82 @@
                 <tr><td colspan="5" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">
                     No repayments recorded in {{ month_label }}.
                 </td></tr>
+=======
+                    <td class="px-lg py-md font-body-sm text-on-surface">{{ row.borrower_name }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ loan_ref(row.loan_id) }}</td>
+                    <td class="px-lg py-md font-numeric-data text-primary text-right">{{ row.amount|naira }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.interest_part|naira }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.principal_part|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.created_at|dmy(true) }}</td>
+                    <td class="px-lg py-md font-numeric-data text-error text-right">{{ row.balance_now|naira }}</td>
+                    <td class="px-lg py-md">{{ status_badge(row.status) }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">No repayments were recorded in {{ month_label }}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="font-body-sm text-on-surface-variant text-[12px] px-lg py-md border-t border-outline-variant">
+        “Owed now” is today’s balance on the loan, not the balance after that payment.
+    </p>
+</div>
+
+{# Rollovers #}
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden mb-lg">
+    <div class="flex items-center justify-between px-lg py-md border-b border-outline-variant">
+        <h3 class="font-headline-md text-on-surface font-semibold flex items-center gap-sm">
+            <span class="material-symbols-outlined text-tertiary-container">autorenew</span>
+            Rollovers
+        </h3>
+        <a href="{{ url_for('reports.download_rollovers', month=month_str) }}" class="no-print">
+            <button class="flex items-center gap-xs px-md py-sm bg-surface-container-low hover:bg-surface-container-high rounded-lg font-label-md text-on-surface transition-all active:scale-95">
+                <span class="material-symbols-outlined text-[18px]">download</span>
+                Download CSV
+            </button>
+        </a>
+    </div>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                    {{ th('Borrower') }}
+                    {{ th('Loan') }}
+                    {{ th('Rollover', true) }}
+                    {{ th('Paid first', true) }}
+                    {{ th('Rolled', true) }}
+                    {{ th('Rate', true) }}
+                    {{ th('New interest', true) }}
+                    {{ th('New total', true) }}
+                    {{ th('Date') }}
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+                {% for row in rollovers %}
+                <tr class="hover:bg-surface-container-low transition-colors">
+                    <td class="px-lg py-md font-body-sm text-on-surface">{{ row.borrower_name }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ loan_ref(row.loan_id) }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant text-right">#{{ row.roll_num }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.amount_paid|naira }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.amount_rolled|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant text-right">{{ row.interest_rate }}%</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.new_interest|naira }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ row.new_repayable|naira }}</td>
+                    <td class="px-lg py-md font-body-sm text-on-surface-variant">{{ row.rollover_date|dmy }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="px-lg py-xl text-center text-on-surface-variant font-body-sm">No loans were rolled over in {{ month_label }}.</td></tr>
+>>>>>>> master
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
 
+<<<<<<< HEAD
 {% endblock %}
+=======
+{% endif %}
+
+{% endblock %}
+>>>>>>> master
