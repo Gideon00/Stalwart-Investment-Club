@@ -468,28 +468,58 @@ def fund_position(db, outstanding):
     }
 
 
+# def dividend_preview(db, pool):
+#     """Pro-rata split of `pool` by each member's total contributions."""
+#     rows = db.execute("""
+#         SELECT m.id, m.full_name, COALESCE(SUM(c.amount), 0) AS contributed
+#         FROM members m
+#         JOIN contributions c ON c.member_id = m.id
+#         GROUP BY m.id, m.full_name
+#         ORDER BY contributed DESC, m.full_name
+#     """)
+#     total = sum((dec(r['contributed']) for r in rows), ZERO)
+#     out = []
+#     for r in rows:
+#         contributed = dec(r['contributed'])
+#         share = contributed / total if total > 0 else ZERO
+#         out.append({
+#             'name': r['full_name'],
+#             'contributed': contributed,
+#             'share_pct': float(share * 100),
+#             'dividend': (pool * share).quantize(KOBO, rounding=ROUND_HALF_UP),
+#         })
+#     return out, total
+
+
 def dividend_preview(db, pool):
-    """Pro-rata split of `pool` by each member's total contributions."""
+    """Equal split of `pool` across all members."""
     rows = db.execute("""
         SELECT m.id, m.full_name, COALESCE(SUM(c.amount), 0) AS contributed
         FROM members m
-        JOIN contributions c ON c.member_id = m.id
+        LEFT JOIN contributions c ON c.member_id = m.id
         GROUP BY m.id, m.full_name
-        ORDER BY contributed DESC, m.full_name
+        ORDER BY m.full_name
     """)
     total = sum((dec(r['contributed']) for r in rows), ZERO)
+    member_count = len(rows)
+    pool_dec = dec(pool)
+
+    if member_count == 0:
+        return [], total
+
+    share = Decimal(1) / Decimal(member_count)
+    share_pct = float(share * Decimal(100))
+    dividend = (pool_dec * share).quantize(KOBO, rounding=ROUND_HALF_UP)
+
     out = []
     for r in rows:
-        contributed = dec(r['contributed'])
-        share = contributed / total if total > 0 else ZERO
         out.append({
             'name': r['full_name'],
-            'contributed': contributed,
-            'share_pct': float(share * 100),
-            'dividend': (pool * share).quantize(KOBO, rounding=ROUND_HALF_UP),
+            'contributed': dec(r['contributed']),
+            'share_pct': share_pct,
+            'dividend': dividend,
         })
     return out, total
-
 
 def reconciliation(db):
     """Ledger repayments should equal what the loan records say was repaid."""
