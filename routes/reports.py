@@ -1,3 +1,4 @@
+
 import csv
 import io
 from datetime import date, datetime
@@ -79,6 +80,13 @@ def naira(value):
     value = dec(value)
     sign = '-' if value < 0 else ''
     return f"{sign}₦{abs(value):,.2f}"
+
+
+@reports_bp.app_template_filter('naira0')
+def naira0(value):
+    value = dec(value).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    sign = '-' if value < 0 else ''
+    return f"{sign}₦{abs(value):,.0f}"
 
 
 @reports_bp.app_template_filter('dmy')
@@ -423,8 +431,30 @@ def fund_position(db, outstanding):
     overpayments = dec(inc['overpayments'])
     interest_total = rollover_interest + current_interest
 
+    total_disbursed = dec(tx['disbursed'])
+    total_repayments = dec(tx['repayments'])
+    expenses = dec(tx['expenses'])
+    withdrawals = dec(tx['withdrawals'])
+    net_borrowings = dec(tx['borrowings']) - dec(tx['borrowing_repayments'])
+
+    # Club worth: what the members collectively own. Every naira is either
+    # cash or principal still lent out, less any debt the club owes.
+    club_worth = (
+        contributions_total + interest_total + overpayments
+        - expenses - withdrawals - bank_charges
+    )
+    principal_repaid = total_repayments - interest_total - overpayments
+    principal_out = max(total_disbursed - principal_repaid, ZERO)
+
     pool = cash + outstanding
     return {
+        'club_worth': club_worth,
+        'principal_out': principal_out,
+        'net_borrowings': net_borrowings,
+        'total_disbursed': total_disbursed,
+        'total_repayments': total_repayments,
+        'expenses': expenses,
+        'withdrawals': withdrawals,
         'cash_at_hand': cash,
         'contributions_total': contributions_total,
         'bank_charges': bank_charges,
@@ -437,51 +467,26 @@ def fund_position(db, outstanding):
         'lent_out_pct': float(outstanding / pool * 100) if pool > 0 else 0,
     }
 
-# Share dividend based of amount contributed
-# def dividend_preview(db, pool):
-#     """Pro-rata split of `pool` by each member's total contributions."""
-#     rows = db.execute("""
-#         SELECT m.id, m.full_name, COALESCE(SUM(c.amount), 0) AS contributed
-#         FROM members m
-#         JOIN contributions c ON c.member_id = m.id
-#         GROUP BY m.id, m.full_name
-#         ORDER BY contributed DESC, m.full_name
-#     """)
-#     total = sum((dec(r['contributed']) for r in rows), ZERO)
-#     out = []
-#     for r in rows:
-#         contributed = dec(r['contributed'])
-#         share = contributed / total if total > 0 else ZERO  
-#         out.append({
-#             'name': r['full_name'],
-#             'contributed': contributed,
-#             'share_pct': float(share * 100),
-#             'dividend': (pool * share).quantize(KOBO, rounding=ROUND_HALF_UP),
-#         })
-#     return out, total
-# Share Dividend equally amongst all members
+
 def dividend_preview(db, pool):
-    """Equal split of `pool` across members."""
+    """Pro-rata split of `pool` by each member's total contributions."""
     rows = db.execute("""
         SELECT m.id, m.full_name, COALESCE(SUM(c.amount), 0) AS contributed
         FROM members m
-        LEFT JOIN contributions c ON c.member_id = m.id
+        JOIN contributions c ON c.member_id = m.id
         GROUP BY m.id, m.full_name
-        ORDER BY m.full_name
+        ORDER BY contributed DESC, m.full_name
     """)
     total = sum((dec(r['contributed']) for r in rows), ZERO)
-    member_count = len(rows)
-    equal_share = Decimal(1) / Decimal(member_count) if member_count > 0 else ZERO
-    equal_pct = float(equal_share * 100) if member_count > 0 else 0.0
-
     out = []
     for r in rows:
         contributed = dec(r['contributed'])
+        share = contributed / total if total > 0 else ZERO
         out.append({
             'name': r['full_name'],
             'contributed': contributed,
-            'share_pct': equal_pct,
-            'dividend': (pool * equal_share).quantize(KOBO, rounding=ROUND_HALF_UP),
+            'share_pct': float(share * 100),
+            'dividend': (pool * share).quantize(KOBO, rounding=ROUND_HALF_UP),
         })
     return out, total
 
