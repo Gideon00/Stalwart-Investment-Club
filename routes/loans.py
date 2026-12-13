@@ -304,10 +304,6 @@ def add_loan():
 
     return render_template('add_loan.html', active_page='loans', existing_borrowers=historical_borrowers_list)
 
-<<<<<<< HEAD
-=======
-
->>>>>>> master
 @loans_bp.route('/loans/<int:loan_id>/repayment', methods=['GET', 'POST'])
 @admin_required
 def record_repayment(loan_id):

@@ -363,6 +363,46 @@ SELECT
 FROM rollover_interest_collected r
 CROSS JOIN current_cycle_interest c;
 
+-- ==============================================================================
+Current Net Worth, Gross Income, and Cash Position
+-- ===============================================================================
+WITH capital AS (
+    SELECT COALESCE(SUM(amount), 0) AS total_capital
+    FROM contributions
+),
+cash AS (
+    SELECT
+        (SELECT COALESCE(SUM(amount), 0) FROM contributions)
+        + (SELECT COALESCE(SUM(amount), 0)
+           FROM transactions
+           WHERE transaction_type IN ('repayment', 'borrowing'))
+        - (SELECT COALESCE(SUM(amount), 0)
+           FROM transactions
+           WHERE transaction_type IN (
+               'loan_disbursement',
+               'borrowing_repayment',
+               'expense'
+           ))
+        - (SELECT COALESCE(SUM(amount), 0)
+           FROM fees WHERE is_refunded = FALSE)
+        + (SELECT COALESCE(SUM(amount), 0)
+           FROM fees WHERE is_refunded = TRUE)
+        AS cash_at_hand
+),
+repayments AS (
+    SELECT COALESCE(SUM(balance_remaining), 0) AS incoming_repayments
+    FROM loans
+    WHERE status IN ('active', 'overdue', 'defaulted')
+)
+SELECT
+    capital.total_capital,
+    cash.cash_at_hand,
+    repayments.incoming_repayments,
+
+    capital.total_capital
+        + cash.cash_at_hand
+        + repayments.incoming_repayments AS total_current_worth
+FROM capital, cash, repayments;
 
 -- ==============================================================================
 -- SUMMARY OF REPORT
