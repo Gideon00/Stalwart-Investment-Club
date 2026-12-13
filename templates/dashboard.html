@@ -1,100 +1,121 @@
+
 {% extends 'layout.html' %}
 
-{% block title %}Executive Dashboard | Stalwart Club{% endblock %}
+{% block title %}Dashboard | Stalwart Club{% endblock %}
 {% block page_heading %}Stalwart Club{% endblock %}
 
 {% block header_meta %}
-<span class="text-on-surface-variant font-label-md text-label-md uppercase tracking-wider">{{ today }}</span>
+<span class="text-on-surface-variant font-label-md text-label-md">{{ today }}</span>
 {% endblock %}
 
 {% block content %}
 
+{% macro loan_ref(id) %}STW-{{ '%04d'|format(id) }}-LO{% endmacro %}
+
+{% if failed %}
+
+<section class="bg-surface-container-lowest p-lg rounded-xl shadow-sm text-center">
+    <span class="material-symbols-outlined text-error text-[32px]">error</span>
+    <h2 class="font-headline-md text-on-surface font-semibold mt-sm">The dashboard couldn’t load</h2>
+    <p class="font-body-sm text-on-surface-variant mt-xs">See the message above, then reload the page.</p>
+</section>
+
+{% else %}
+
 {# ── Greeting ── #}
 <div class="mb-lg">
     <h2 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-primary">
-        Welcome back, {{ session.get('full_name', session.get('username', 'there')).split()[0] }}.
+        Welcome back, {{ first_name }}.
     </h2>
     <p class="text-on-surface-variant font-body-md text-body-md">
-        Consolidated performance overview · {{ member_count }} active member{{ 's' if member_count != 1 else '' }}
-        {% if overdue_count > 0 %}
-        · <span class="text-error font-medium">{{ overdue_count }} overdue loan{{ 's' if overdue_count != 1 else ''
-            }}</span>
+        {{ member_count }} active member{{ 's' if member_count != 1 }}
+        · {{ live_loans }} loan{{ 's' if live_loans != 1 }} running
+        {% if late_count > 0 %}
+        · <span class="text-error font-medium">{{ late_count }} past due</span>
         {% endif %}
     </p>
 </div>
 
+{% if not recon.ok %}
+<div class="mb-lg p-md rounded-xl bg-error-container text-on-error-container flex items-start gap-sm" role="alert">
+    <span class="material-symbols-outlined">rule</span>
+    <p class="font-body-sm">
+        Repayment records don’t match: the ledger shows {{ recon.ledger|naira }} repaid, the loan records show {{ recon.loan_side|naira }}.
+        Interest and worth figures may be off until this is sorted out.
+        <a href="{{ url_for('reports.view_reports') }}" class="underline font-medium">Open reports</a>
+    </p>
+</div>
+{% endif %}
+
 {# ── KPI cards ── #}
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-md mb-xl">
 
-    {# Total capital #}
-    <div
-        class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-primary transition-all hover:-translate-y-1 hover:shadow-lg">
+    {# Club worth #}
+    <div class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-primary transition-all hover:-translate-y-1 hover:shadow-lg">
         <div class="flex items-center justify-between mb-base">
-            <span class="text-on-surface-variant font-label-md text-label-md">Total Club Capital</span>
+            <span class="text-on-surface-variant font-label-md text-label-md">Club worth</span>
             <span class="material-symbols-outlined text-primary opacity-20">account_balance</span>
         </div>
-        <div class="font-numeric-data text-headline-md text-primary">
-            ₦{{ "{:,.0f}".format(total_capital) }}
-        </div>
-        <div class="mt-base flex items-center gap-xs">
+        <div class="font-numeric-data text-headline-md text-primary">{{ fund.club_worth|naira0 }}</div>
+        <div class="mt-base">
             <span class="text-on-surface-variant font-label-md text-label-md">
-                {{ member_count }} contributing member{{ 's' if member_count != 1 else '' }}
+                {{ fund.contributions_total|naira0 }} contributed + {{ fund.interest_total|naira0 }} interest
             </span>
         </div>
     </div>
 
-    {# Active loans #}
-    <div
-        class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-secondary transition-all hover:-translate-y-1 hover:shadow-lg">
+    {# Loan book #}
+    <div class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 {{ 'border-error' if late_count > 0 else 'border-secondary' }} transition-all hover:-translate-y-1 hover:shadow-lg">
         <div class="flex items-center justify-between mb-base">
-            <span class="text-on-surface-variant font-label-md text-label-md">Active Loans</span>
+            <span class="text-on-surface-variant font-label-md text-label-md">Owed by borrowers</span>
             <span class="material-symbols-outlined text-secondary opacity-20">payments</span>
         </div>
-        <div class="font-numeric-data text-headline-md text-on-surface">
-            {{ loan_stats['count'] }} unit{{ 's' if loan_stats['count'] != 1 else '' }}
+        <div class="font-numeric-data text-headline-md text-on-surface">{{ portfolio.outstanding|naira0 }}</div>
+
+        {% if portfolio.outstanding > 0 %}
+        <div class="mt-base flex h-1.5 rounded-full overflow-hidden bg-surface-variant" role="img" aria-label="Owed amount by loan status">
+            {% for s in portfolio.segments if s.pct > 0 %}
+                <div class="{{ s.css }}" style="width: {{ '%.2f'|format(s.pct) }}%"></div>
+            {% endfor %}
         </div>
-        <div class="mt-base flex items-center gap-xs">
-            <span class="text-on-surface-variant font-label-md text-label-md">
-                Avg rate: {{ "%.1f"|format(loan_stats['avg_rate']) }}%
-            </span>
+        {% endif %}
+        <div class="mt-base flex flex-wrap gap-x-md gap-y-xs font-label-md text-label-md">
+            <span class="flex items-center gap-xs text-on-surface-variant"><span class="inline-block w-2 h-2 rounded-full bg-primary"></span>{{ segs.active.count }} on schedule</span>
+            <span class="flex items-center gap-xs {{ 'text-error font-medium' if segs.overdue.count else 'text-on-surface-variant' }}"><span class="inline-block w-2 h-2 rounded-full bg-error"></span>{{ segs.overdue.count }} overdue</span>
+            <span class="flex items-center gap-xs text-on-surface-variant"><span class="inline-block w-2 h-2 rounded-full bg-outline"></span>{{ segs.defaulted.count }} defaulted</span>
         </div>
+        {% if portfolio.at_risk > 0 %}
+        <p class="mt-xs text-error font-label-md text-label-md">{{ portfolio.at_risk|naira0 }} past due</p>
+        {% endif %}
     </div>
 
-    {# Profit #}
-    <div
-        class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-tertiary-container transition-all hover:-translate-y-1 hover:shadow-lg">
+    {# Interest earned #}
+    <div class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-tertiary-container transition-all hover:-translate-y-1 hover:shadow-lg">
         <div class="flex items-center justify-between mb-base">
-            <span class="text-on-surface-variant font-label-md text-label-md">Total loans Disbursed</span>
+            <span class="text-on-surface-variant font-label-md text-label-md">Interest collected</span>
             <span class="material-symbols-outlined text-tertiary opacity-20">show_chart</span>
         </div>
-        <div class="font-numeric-data text-headline-md text-primary">
-            ₦{{ "{:,.0f}".format(total_disbursed) }}
+        <div class="font-numeric-data text-headline-md text-on-surface">{{ fund.interest_total|naira0 }}</div>
+        <div class="mt-base">
+            <span class="text-on-surface-variant font-label-md text-label-md">
+                {% if fund.overpayments > 0 %}Plus {{ fund.overpayments|naira0 }} paid above what was owed{% else %}Paid interest only, not what’s still owed{% endif %}
+            </span>
         </div>
-        <div class="mt-base flex items-center gap-xs">
-    <span class="text-secondary font-label-md text-label-md flex items-center gap-xs">
-        <span class="material-symbols-outlined text-[14px]">payments</span>
-        ₦{{ "{:,.0f}".format(total_disbursed) }} total disbursed
-    </span>
-</div>
     </div>
 
     {# Available cash #}
-    <div
-        class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 border-outline transition-all hover:-translate-y-1 hover:shadow-lg">
+    <div class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] border-l-4 {{ 'border-error' if fund.cash_at_hand < 0 else 'border-outline' }} transition-all hover:-translate-y-1 hover:shadow-lg">
         <div class="flex items-center justify-between mb-base">
-            <span class="text-on-surface-variant font-label-md text-label-md">Available Cash</span>
+            <span class="text-on-surface-variant font-label-md text-label-md">Available cash</span>
             <span class="material-symbols-outlined text-outline opacity-20">wallet</span>
         </div>
-        <div class="font-numeric-data text-headline-md text-on-surface">
-            ₦{{ "{:,.0f}".format(available_cash if available_cash > 0 else 0) }}
-        </div>
+        <div class="font-numeric-data text-headline-md {{ 'text-error' if fund.cash_at_hand < 0 else 'text-on-surface' }}">{{ fund.cash_at_hand|naira0 }}</div>
         <div class="mt-base">
             <div class="w-full bg-surface-variant h-1 rounded-full overflow-hidden">
-                <div class="bg-primary h-full transition-all duration-700"
-                    style="width: {{ liquidity_pct }}%"></div>
+                <div class="bg-primary h-full transition-all duration-700" style="width: {{ cash_share }}%"></div>
             </div>
-            <span class="text-outline text-[10px] font-label-md mt-1 block">
-                {{ liquidity_pct }}% liquidity ratio
+            <span class="text-outline text-[11px] font-label-md mt-1 block">
+                {{ cash_share }}% of the club’s worth is in cash · {{ fund.principal_out|naira0 }} is lent out
             </span>
         </div>
     </div>
@@ -104,126 +125,211 @@
 {# ── Chart + Recent activity ── #}
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-lg">
 
-    {# Equity chart — static SVG placeholder; wire up Chart.js when ready #}
     <div class="lg:col-span-2 bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)]">
-        <div class="flex items-center justify-between mb-lg">
-            <h3 class="font-headline-md text-headline-md text-primary">Equity Growth</h3>
-            <select class="bg-surface-container-low border-none rounded-lg font-label-md text-label-md py-1">
-                <option>Last 6 Months</option>
-                <option>Year to Date</option>
-            </select>
-        </div>
-        <div class="h-64 w-full bg-surface-container-low rounded-lg relative overflow-hidden group">
-            <svg class="absolute bottom-0 w-full h-full" preserveAspectRatio="none" viewBox="0 0 1000 100">
-                <path d="M0,80 Q100,70 200,75 T400,50 T600,60 T800,30 T1000,40 L1000,100 L0,100 Z"
-                    fill="rgba(30,58,138,0.05)"></path>
-                <path d="M0,80 Q100,70 200,75 T400,50 T600,60 T800,30 T1000,40" fill="none" stroke="#1e3a8a"
-                    stroke-width="2" class="transition-all duration-1000 group-hover:stroke-primary"></path>
-            </svg>
-            <div
-                class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <span class="bg-primary text-white px-3 py-1 rounded-full text-xs font-bold">
-                    ₦{{ "{:,.0f}".format(total_capital) }} total pool
-                </span>
+        <div class="flex flex-wrap items-start justify-between gap-md mb-md">
+            <div>
+                <h3 class="font-headline-md text-headline-md text-primary">Club worth over time</h3>
+                {% if chart %}
+                <p class="font-body-sm text-on-surface-variant mt-xs">
+                    {{ '+' if chart.change >= 0 }}{{ chart.change|naira0 }}
+                    {% if chart.change_pct is not none %}({{ '%+.1f'|format(chart.change_pct) }}%){% endif %}
+                    over this period
+                </p>
+                {% endif %}
             </div>
+            <form method="GET" action="{{ url_for('dashboard.view_dashboard') }}">
+                <select name="range" onchange="this.form.submit()" aria-label="Chart period"
+                        class="bg-surface-container-low border-none rounded-lg font-label-md text-label-md py-1">
+                    {% for key, opt in ranges.items() %}
+                    <option value="{{ key }}" {% if key == range_key %}selected{% endif %}>{{ opt[0] }}</option>
+                    {% endfor %}
+                </select>
+            </form>
         </div>
+
+        {% if chart %}
+        <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" class="w-full h-auto" role="img"
+             aria-label="Club worth at the end of each month">
+            {% for g in chart.grid %}
+            <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="#94a3b8" stroke-opacity="0.25" stroke-width="1"/>
+            <text x="{{ chart.left - 8 }}" y="{{ g.y + 4 }}" text-anchor="end" font-size="11" fill="#64748b">{{ g.label }}</text>
+            {% endfor %}
+
+            <path d="{{ chart.area }}" fill="#1e3a8a" fill-opacity="0.08"/>
+            <path d="{{ chart.line }}" fill="none" stroke="#1e3a8a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+
+            {% for p in chart.points %}
+            <circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ 4 if loop.last else 3 }}" fill="{{ '#1e3a8a' if loop.last else '#ffffff' }}" stroke="#1e3a8a" stroke-width="2">
+                <title>{{ p.full_label }}: {{ p.value|naira }}</title>
+            </circle>
+            {% if p.show_label %}
+            <text x="{{ p.x }}" y="{{ chart.h - 10 }}" text-anchor="middle" font-size="11" fill="#64748b">{{ p.label }}{% if p.label == 'Jan' or loop.first %} ’{{ p.year }}{% endif %}</text>
+            {% endif %}
+            {% endfor %}
+        </svg>
+        <p class="font-body-sm text-on-surface-variant text-[12px] mt-sm">
+            Worth at the end of each month: contributions and interest collected, less expenses, withdrawals and fees. Borrowed money isn’t counted.
+        </p>
+        {% else %}
+        <div class="flex flex-col items-center justify-center h-48 text-on-surface-variant">
+            <span class="material-symbols-outlined text-4xl opacity-30 mb-sm">show_chart</span>
+            <p class="font-body-sm text-body-sm">The chart appears once there are two months of activity.</p>
+        </div>
+        {% endif %}
     </div>
 
     {# Recent activity feed #}
     <div class="bg-surface-container-lowest p-lg rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)]">
         <div class="flex items-center justify-between mb-lg">
-            <h3 class="font-headline-md text-headline-md text-primary">Recent Activity</h3>
+            <h3 class="font-headline-md text-headline-md text-primary">Recent activity</h3>
             <a href="{{ url_for('transactions.list_transactions') }}"
-                class="text-primary font-label-md text-label-md hover:underline">View all</a>
+               class="text-primary font-label-md text-label-md hover:underline">View all</a>
         </div>
 
-        {% if recent_activity %}
-        <div
-            class="space-y-md relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-surface-variant">
-            {% for txn in recent_activity %}
-            <div class="flex gap-md relative">
+        {% set money_in = ['contribution', 'repayment', 'borrowing'] %}
+        {% set money_out = ['loan_disbursement', 'expense', 'withdrawal', 'borrowing_repayment', 'bank_charge', 'refund'] %}
 
-                {# Icon dot by transaction type #}
-                {% if txn['transaction_type'] == 'contribution' %}
-                <div
-                    class="w-6 h-6 rounded-full bg-secondary-container flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
-                    <span class="material-symbols-outlined text-[12px] text-on-secondary-container"
-                        style="font-variation-settings:'FILL' 1">add</span>
+        {% if recent_activity %}
+        <div class="space-y-md relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-surface-variant">
+            {% for txn in recent_activity %}
+            {% set t = txn['transaction_type'] %}
+            <div class="flex gap-md relative">
+                {% if t in money_in %}
+                <div class="w-6 h-6 rounded-full bg-secondary-container flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
+                    <span class="material-symbols-outlined text-[12px] text-on-secondary-container" style="font-variation-settings:'FILL' 1">add</span>
                 </div>
-                {% elif txn['transaction_type'] == 'loan_disbursement' %}
-                <div
-                    class="w-6 h-6 rounded-full bg-primary-fixed flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
-                    <span class="material-symbols-outlined text-[12px] text-on-primary-fixed"
-                        style="font-variation-settings:'FILL' 1">send</span>
+                {% elif t == 'rollover' %}
+                <div class="w-6 h-6 rounded-full bg-tertiary-fixed flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
+                    <span class="material-symbols-outlined text-[12px] text-on-tertiary-fixed-variant" style="font-variation-settings:'FILL' 1">autorenew</span>
                 </div>
-                {% elif txn['transaction_type'] == 'repayment' %}
-                <div
-                    class="w-6 h-6 rounded-full bg-tertiary-fixed flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
-                    <span class="material-symbols-outlined text-[12px] text-on-tertiary-fixed-variant"
-                        style="font-variation-settings:'FILL' 1">verified</span>
+                {% elif t in money_out %}
+                <div class="w-6 h-6 rounded-full bg-primary-fixed flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
+                    <span class="material-symbols-outlined text-[12px] text-on-primary-fixed" style="font-variation-settings:'FILL' 1">arrow_outward</span>
                 </div>
                 {% else %}
-                <div
-                    class="w-6 h-6 rounded-full bg-error-container flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
-                    <span class="material-symbols-outlined text-[12px] text-on-error-container"
-                        style="font-variation-settings:'FILL' 1">receipt_long</span>
+                <div class="w-6 h-6 rounded-full bg-error-container flex items-center justify-center z-10 border-4 border-surface-container-lowest shrink-0">
+                    <span class="material-symbols-outlined text-[12px] text-on-error-container" style="font-variation-settings:'FILL' 1">receipt_long</span>
                 </div>
                 {% endif %}
 
-                <div class="flex-1 min-w-0">
+                <div class="flex-1 min-w-0" title="{{ txn['description'] or '' }}">
                     <p class="text-body-sm font-body-sm text-on-surface truncate">
-                        <span class="font-semibold">{{ txn['actor_name'] or 'System' }}</span>
-                        — {{ txn['transaction_type'] | replace('_', ' ') }}
+                        <span class="font-semibold">{{ (t|replace('_', ' '))|capitalize }}</span>
+                        · {{ txn['actor_name'] or 'System' }}
                     </p>
-                    <div class="flex items-center gap-xs text-[10px] text-outline mt-xs font-label-md uppercase">
+                    <div class="flex items-center gap-xs text-[11px] text-outline mt-xs font-label-md">
                         <span class="material-symbols-outlined text-[12px]">schedule</span>
-                        {{ txn['created_at'][:10] }} · ₦{{ "{:,.0f}".format(txn['amount']) }}
+                        {{ txn['created_at']|dmy }} ·
+                        <span class="{{ 'text-secondary' if t in money_in else '' }}">
+                            {{ '+' if t in money_in }}{{ '−' if t in money_out }}{{ txn['amount']|naira0 }}
+                        </span>
                     </div>
                 </div>
             </div>
             {% endfor %}
         </div>
-
         {% else %}
         <div class="flex flex-col items-center justify-center h-40 text-on-surface-variant">
             <span class="material-symbols-outlined text-4xl opacity-30 mb-sm">receipt_long</span>
             <p class="font-body-sm text-body-sm">No transactions yet.</p>
         </div>
         {% endif %}
-
     </div>
 </div>
+
+{# ── Needs attention ── #}
+{% if portfolio.attention or portfolio.due_soon_count %}
+<section class="mt-lg bg-surface-container-lowest rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.05)] overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-sm px-lg py-md border-b border-outline-variant">
+        <h3 class="font-headline-md text-headline-md text-primary">Needs attention</h3>
+        {% if portfolio.due_soon_count %}
+        <span class="font-label-md text-label-md text-on-surface-variant">
+            {{ portfolio.due_soon_count }} loan{{ 's' if portfolio.due_soon_count != 1 }} due within 7 days · {{ portfolio.due_soon_amount|naira0 }}
+        </span>
+        {% endif %}
+    </div>
+    {% if portfolio.attention %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-surface-container-low border-b border-outline-variant">
+                    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px]">Borrower</th>
+                    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px] text-right">Owes</th>
+                    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px] text-right">Days late</th>
+                    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px]">Status</th>
+                    <th class="px-lg py-md font-label-md text-on-surface-variant text-[12px]">Phone</th>
+                    <th class="px-lg py-md"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+                {% for r in portfolio.attention[:5] %}
+                <tr class="hover:bg-surface-container-low transition-colors">
+                    <td class="px-lg py-md font-body-sm text-on-surface">
+                        {{ r.borrower_name }}
+                        <span class="block text-[11px] text-outline">{{ loan_ref(r.loan_id) }}{% if r.rollovers %} · rolled over ×{{ r.rollovers }}{% endif %}</span>
+                    </td>
+                    <td class="px-lg py-md font-numeric-data text-error text-right">{{ r.balance|naira0 }}</td>
+                    <td class="px-lg py-md font-numeric-data text-on-surface text-right">{{ r.days_overdue }}</td>
+                    <td class="px-lg py-md">
+                        {% if r.status == 'defaulted' %}
+                        <span class="px-2 py-1 bg-inverse-surface text-inverse-on-surface rounded-full text-[11px] font-semibold">Defaulted</span>
+                        {% else %}
+                        <span class="px-2 py-1 bg-error-container text-on-error-container rounded-full text-[11px] font-semibold">Overdue</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-lg py-md font-body-sm">
+                        {% if r.phone %}<a class="text-primary hover:underline" href="tel:{{ r.phone }}">{{ r.phone }}</a>{% else %}<span class="text-on-surface-variant">—</span>{% endif %}
+                    </td>
+                    <td class="px-lg py-md text-right">
+                        <a href="{{ url_for('loans.record_repayment', loan_id=r.loan_id) }}" class="text-primary font-label-md text-label-md hover:underline">Record payment</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if portfolio.attention|length > 5 %}
+    <div class="px-lg py-md border-t border-outline-variant">
+        <a href="{{ url_for('reports.view_reports') }}" class="text-primary font-label-md text-label-md hover:underline">
+            See all {{ portfolio.attention|length }}{% if portfolio.attention|length >= 10 %}+{% endif %} in reports
+        </a>
+    </div>
+    {% endif %}
+    {% else %}
+    <p class="px-lg py-md font-body-sm text-on-surface-variant">Nothing is past due.</p>
+    {% endif %}
+</section>
+{% endif %}
 
 {# ── Quick actions ── #}
 <div class="mt-xl grid grid-cols-2 md:grid-cols-4 gap-md">
     <a href="{{ url_for('loans.add_loan') }}">
-        <button
-            class="w-full flex flex-col items-center justify-center gap-base p-md bg-primary text-white rounded-xl active:scale-95 transition-transform">
+        <button class="w-full flex flex-col items-center justify-center gap-base p-md bg-primary text-white rounded-xl active:scale-95 transition-transform">
             <span class="material-symbols-outlined">add_circle</span>
             <span class="font-label-md text-label-md">New Loan</span>
         </button>
     </a>
     <a href="{{ url_for('members.add_member') }}">
-        <button
-            class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
+        <button class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
             <span class="material-symbols-outlined">person_add</span>
             <span class="font-label-md text-label-md">Add Member</span>
         </button>
     </a>
     <a href="{{ url_for('reports.view_reports') }}">
-    <button class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
-        <span class="material-symbols-outlined">analytics</span>
-        <span class="font-label-md text-label-md">Reports</span>
-    </button>
+        <button class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
+            <span class="material-symbols-outlined">analytics</span>
+            <span class="font-label-md text-label-md">Reports</span>
+        </button>
     </a>
     <a href="{{ url_for('members.record_contribution') }}">
-        <button
-            class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
+        <button class="w-full flex flex-col items-center justify-center gap-base p-md bg-surface-container-highest text-primary rounded-xl active:scale-95 transition-transform border border-primary-fixed">
             <span class="material-symbols-outlined">savings</span>
             <span class="font-label-md text-label-md">Record Contribution</span>
         </button>
     </a>
 </div>
+
+{% endif %}
 
 {% endblock %}
 
