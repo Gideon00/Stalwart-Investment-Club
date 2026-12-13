@@ -1,3 +1,5 @@
+
+
 {% extends 'layout.html' %}
 
 {% block title %}Reports | Stalwart Club{% endblock %}
@@ -196,6 +198,10 @@
             The fund today
         </h3>
         <dl class="divide-y divide-outline-variant">
+            <div class="flex items-baseline justify-between gap-md py-sm">
+                <dt class="font-label-md text-on-surface font-semibold">Club worth</dt>
+                <dd class="font-numeric-data text-primary font-semibold">{{ fund.club_worth|naira }}</dd>
+            </div>
             <div class="flex items-baseline justify-between gap-md py-sm">
                 <dt class="font-body-sm text-on-surface-variant">Cash at hand</dt>
                 <dd class="font-numeric-data text-on-surface font-semibold">{{ fund.cash_at_hand|naira }}</dd>
