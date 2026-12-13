@@ -698,45 +698,6 @@ def _download_window():
 @reports_bp.route('/reports/download/contributions')
 @login_required
 def download_contributions():
-<<<<<<< HEAD
-    db = get_db()
-    month_str = request.args.get('month', date.today().strftime('%Y-%m'))
-    first_day, last_day = get_month_range(month_str)
-    month_label = datetime.strptime(month_str, '%Y-%m').strftime('%B_%Y')
-
-    rows = db.execute("""
-        SELECT
-            m.full_name as member_name,
-            c.amount,
-            c.payment_method,
-            c.reference,
-            c.contribution_date,
-            c.notes
-        FROM contributions c
-        JOIN members m ON c.member_id = m.id
-        WHERE c.contribution_date >= %s AND c.contribution_date < %s
-        ORDER BY c.contribution_date DESC
-    """, first_day, last_day)
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(['Member Name', 'Amount (₦)', 'Payment Method', 'Reference', 'Date', 'Notes'])
-    for row in rows:
-        writer.writerow([
-            row['member_name'],
-            row['amount'],
-            row['payment_method'] or '',
-            row['reference'] or '',
-            str(row['contribution_date']),
-            row['notes'] or ''
-        ])
-
-    output.seek(0)
-    return Response(
-        output,
-        mimetype='text/csv',
-        headers={"Content-Disposition": f"attachment; filename=contributions_{month_label}.csv"}
-=======
     start, end, label = _download_window()
     rows = fetch_contributions(get_db(), start, end)
     return csv_response(
@@ -744,62 +705,12 @@ def download_contributions():
         ['Member Name', 'Amount (₦)', 'Payment Method', 'Reference', 'Date', 'Notes'],
         [[r['member_name'], r['amount'], r['payment_method'] or '', r['reference'] or '',
           r['contribution_date'], r['notes'] or ''] for r in rows]
->>>>>>> master
     )
 
 
 @reports_bp.route('/reports/download/loans')
 @login_required
 def download_loans():
-<<<<<<< HEAD
-    db = get_db()
-    month_str = request.args.get('month', date.today().strftime('%Y-%m'))
-    first_day, last_day = get_month_range(month_str)
-    month_label = datetime.strptime(month_str, '%Y-%m').strftime('%B_%Y')
-
-    rows = db.execute("""
-        SELECT
-            b.full_name as borrower_name,
-            l.principal,
-            l.interest_rate,
-            l.interest_amount,
-            l.total_repayable,
-            l.balance_remaining,
-            l.loan_start_date,
-            l.due_date,
-            l.status
-        FROM loans l
-        JOIN borrowers b ON l.borrower_id = b.id
-        WHERE l.loan_start_date >= %s AND l.loan_start_date < %s
-        ORDER BY l.loan_start_date DESC
-    """, first_day, last_day)
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        'Borrower', 'Principal (₦)', 'Interest Rate (%)',
-        'Interest (₦)', 'Total Repayable (₦)', 'Balance (₦)',
-        'Start Date', 'Due Date', 'Status'
-    ])
-    for row in rows:
-        writer.writerow([
-            row['borrower_name'],
-            row['principal'],
-            row['interest_rate'],
-            row['interest_amount'],
-            row['total_repayable'],
-            row['balance_remaining'],
-            str(row['loan_start_date']),
-            str(row['due_date']),
-            row['status']
-        ])
-
-    output.seek(0)
-    return Response(
-        output,
-        mimetype='text/csv',
-        headers={"Content-Disposition": f"attachment; filename=loans_{month_label}.csv"}
-=======
     start, end, label = _download_window()
     rows = fetch_disbursements(get_db(), start, end)
     return csv_response(
@@ -808,54 +719,12 @@ def download_loans():
          'Balance Now (₦)', 'Due Date', 'Status', 'Times Rolled Over'],
         [[f"STW-{r['loan_id']:04d}-LO", r['borrower_name'], r['disbursed'], r['interest_rate'],
           r['created_at'], r['balance_now'], r['due_date'], r['status'], r['rollovers']] for r in rows]
->>>>>>> master
     )
 
 
 @reports_bp.route('/reports/download/repayments')
 @login_required
 def download_repayments():
-<<<<<<< HEAD
-    db = get_db()
-    month_str = request.args.get('month', date.today().strftime('%Y-%m'))
-    first_day, last_day = get_month_range(month_str)
-    month_label = datetime.strptime(month_str, '%Y-%m').strftime('%B_%Y')
-
-    rows = db.execute("""
-        SELECT
-            b.full_name as borrower_name,
-            t.amount,
-            t.created_at,
-            l.balance_remaining,
-            l.status
-        FROM transactions t
-        JOIN loans l ON t.reference_id = l.id
-        JOIN borrowers b ON l.borrower_id = b.id
-        WHERE t.transaction_type = 'repayment'
-        AND t.reference_table = 'loans'
-        AND t.created_at >= %s AND t.created_at < %s
-        ORDER BY t.created_at DESC
-    """, first_day, last_day)
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(['Borrower', 'Amount Paid (₦)', 'Date', 'Remaining Balance (₦)', 'Loan Status'])
-    for row in rows:
-        writer.writerow([
-            row['borrower_name'],
-            row['amount'],
-            str(row['created_at']),
-            row['balance_remaining'],
-            row['status']
-        ])
-
-    output.seek(0)
-    return Response(
-        output,
-        mimetype='text/csv',
-        headers={"Content-Disposition": f"attachment; filename=repayments_{month_label}.csv"}
-    )
-=======
     start, end, label = _download_window()
     rows = fetch_repayments(get_db(), start, end)
     return csv_response(
@@ -880,4 +749,3 @@ def download_rollovers():
           r['amount_rolled'], r['interest_rate'], r['new_interest'], r['new_repayable'],
           r['rollover_date']] for r in rows]
     )
->>>>>>> master

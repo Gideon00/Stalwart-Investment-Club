@@ -1,8 +1,5 @@
 import os
-<<<<<<< HEAD
-=======
 from decimal import Decimal, ROUND_HALF_UP
->>>>>>> master
 from datetime import date, datetime, timedelta
 from flask import Blueprint, render_template, request, redirect, session, url_for, flash
 from helpers import admin_required, get_db, login_required
@@ -26,11 +23,7 @@ def resolve_loan_status(amount_paid, total_repayable, due_date):
         due = due_date
 
     today = date.today()
-<<<<<<< HEAD
-
-=======
     
->>>>>>> master
     if today > due:
         days_overdue = (today - due).days
         return 'defaulted' if days_overdue > 33 else 'overdue'
@@ -96,13 +89,10 @@ def view_loans():
                     correct_status, loan_dict['loan_id']
                 )
                 loan_dict['status'] = correct_status
-<<<<<<< HEAD
-=======
             
             # Exclude completed loans from the displayed portfolio
             if correct_status.lower() == 'completed':
                 continue
->>>>>>> master
 
             status_lower = loan_dict['status'].lower()
             principal = loan_dict['principal']
@@ -180,10 +170,6 @@ def view_loans():
         flash(f"Failed to load loans: {str(e)}", "error")
         return render_template('loans.html', active_page='loans', loans=[], total_balance=0.0)
 
-<<<<<<< HEAD
-
-=======
->>>>>>> master
 @loans_bp.route('/loans/add', methods=['GET', 'POST'])
 @admin_required
 def add_loan():
@@ -218,10 +204,6 @@ def add_loan():
                     return redirect(url_for('loans.add_loan'))
 
                 borrower_name = res_borrower[0]['full_name']
-<<<<<<< HEAD
-=======
-
->>>>>>> master
             else:
                 borrower_name = request.form.get('full_name', '').strip().title()
                 phone = request.form.get('phone', '').strip()
@@ -445,8 +427,6 @@ def record_repayment(loan_id):
     """, loan_id)
 
     return render_template('record_repayment.html', loan=loan, repayment_history=repayment_history)
-<<<<<<< HEAD
-=======
 
 
 @loans_bp.route('/loans/<int:loan_id>/rollover', methods=['POST'])
@@ -681,4 +661,3 @@ def roll_over_loan(loan_id):
             'loans.record_repayment',
             loan_id=loan_id
         ))
->>>>>>> master
