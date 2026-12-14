@@ -1,19 +1,110 @@
-import os
-from decimal import Decimal, ROUND_HALF_UP
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
-from flask import Blueprint, render_template, request, redirect, session, url_for, flash
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from flask import (Blueprint, current_app, flash, redirect, render_template,
+                   request, session, url_for)
+
 from helpers import admin_required, get_db, login_required
 
 loans_bp = Blueprint('loans', __name__)
 
+# ── Club rules, in one place ────────────────────────────────────────────────
+MONEY = Decimal('0.01')
+LOAN_TERM_DAYS = 30            # a loan (or a rolled-over loan) is due 30 days after it starts
+DEFAULT_AFTER_DAYS = 33        # more than this many days past due = defaulted
+STAMP_DUTY_THRESHOLD = Decimal('9999')   # stamp duty applies when principal is above this
+STAMP_DUTY_AMOUNT = Decimal('50.00')
+MAX_AMOUNT = Decimal('9999999999999.99')   # fits NUMERIC(15, 2)
+MAX_RATE = Decimal('100')
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Helpers
+# ═════════════════════════════════════════════════════════════════════════════
+
+class UserError(Exception):
+    """Something the person can fix. Shown as-is, then we redirect."""
+
+    def __init__(self, message, endpoint=None, **values):
+        super().__init__(message)
+        self.endpoint = endpoint
+        self.values = values
+
+
+@contextmanager
+def transaction(db):
+    """
+    All-or-nothing writes:
+
+        with transaction(db):
+            db.execute(...)
+            db.execute(...)
+
+    If anything inside raises, every write is undone. CS50's SQL closes its
+    connection when the database itself reports an error, so after a failed
+    transaction do not reuse that `db` in the same request: flash and redirect.
+    """
+    db.execute("BEGIN")
+    try:
+        yield
+        db.execute("COMMIT")
+    except Exception:
+        try:
+            db.execute("ROLLBACK")
+        except Exception:
+            pass   # connection already closed; PostgreSQL has rolled back
+        raise
+
+
+def to_money(value):
+    """Database numbers arrive as float (CS50 converts them), so go via str."""
+    return Decimal(str(value if value is not None else 0)).quantize(MONEY, rounding=ROUND_HALF_UP)
+
+
+def db_num(value):
+    """CS50's SQL can't take Decimal parameters; pass money as text."""
+    return str(value)
+
+
+def parse_amount(raw, label):
+    text = (raw or '').replace(',', '').replace('₦', '').strip()
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise UserError(f"{label} must be a number.")
+    if not value.is_finite():
+        raise UserError(f"{label} must be a number.")
+    value = value.quantize(MONEY, rounding=ROUND_HALF_UP)
+    if value <= 0:
+        raise UserError(f"{label} must be greater than zero.")
+    if value > MAX_AMOUNT:
+        raise UserError(f"{label} is too large.")
+    return value
+
+
+def parse_rate(raw):
+    text = (raw or '').replace('%', '').strip()
+    try:
+        value = Decimal(text or '0')
+    except InvalidOperation:
+        raise UserError("Interest rate must be a number.")
+    if not value.is_finite() or value < 0 or value > MAX_RATE:
+        raise UserError(f"Interest rate must be between 0 and {MAX_RATE}.")
+    return value.quantize(MONEY, rounding=ROUND_HALF_UP)
+
 
 def resolve_loan_status(amount_paid, total_repayable, due_date):
     """
-    Accepts either a date object or string — PostgreSQL returns date objects.
-    """
-    balance = total_repayable - amount_paid
+    completed  nothing left to pay
+    active     owing, and not yet past the due date
+    overdue    past due by up to DEFAULT_AFTER_DAYS days
+    defaulted  past due by more than DEFAULT_AFTER_DAYS days
 
-    # <= 0 covers exact payment and floating point overshoot
+    Accepts numbers, Decimals or floats, and a date or a 'YYYY-MM-DD' string.
+    """
+    balance = Decimal(str(total_repayable)) - Decimal(str(amount_paid))
+
     if balance <= 0:
         return 'completed'
 
@@ -23,12 +114,26 @@ def resolve_loan_status(amount_paid, total_repayable, due_date):
         due = due_date
 
     today = date.today()
-    
     if today > due:
-        days_overdue = (today - due).days
-        return 'defaulted' if days_overdue > 33 else 'overdue'
-
+        return 'defaulted' if (today - due).days > DEFAULT_AFTER_DAYS else 'overdue'
     return 'active'
+
+
+def status_case_sql():
+    """The same rules as resolve_loan_status, for use inside one UPDATE."""
+    today = f"DATE '{date.today().isoformat()}'"      # generated here, never user input
+    return f"""(CASE
+        WHEN total_repayable - amount_paid <= 0 THEN 'completed'
+        WHEN {today} > due_date + {DEFAULT_AFTER_DAYS} THEN 'defaulted'
+        WHEN {today} > due_date THEN 'overdue'
+        ELSE 'active'
+    END)"""
+
+
+def sync_loan_statuses(db):
+    """Bring loans.status up to date in a single statement."""
+    case = status_case_sql()
+    db.execute(f"UPDATE loans SET status = {case} WHERE status IS DISTINCT FROM {case}")
 
 
 def fmt_date(value, fmt='%d-%m-%Y'):
@@ -46,11 +151,18 @@ def fmt_date(value, fmt='%d-%m-%Y'):
             return str(value)
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# Loan list
+# ═════════════════════════════════════════════════════════════════════════════
+
 @loans_bp.route('/loans')
 @login_required
 def view_loans():
     try:
         db = get_db()
+
+        # One statement keeps every status current before we read anything.
+        sync_loan_statuses(db)
 
         raw_loans = db.execute("""
             SELECT
@@ -65,37 +177,16 @@ def view_loans():
                 l.status
             FROM loans l
             JOIN borrowers b ON l.borrower_id = b.id
-            ORDER BY l.id DESC
+            WHERE l.status != 'completed'
+            ORDER BY l.due_date ASC, l.id ASC
         """)
 
-        res_portfolio = db.execute("""
-            SELECT COALESCE(SUM(balance_remaining), 0.0) as total_portfolio
-            FROM loans WHERE status != 'completed'
-        """)
-        total_portfolio_sum = res_portfolio[0]['total_portfolio']
+        total_portfolio_sum = sum(to_money(r['balance_remaining']) for r in raw_loans)
 
         processed_portfolio = []
 
         for loan_dict in raw_loans:
-            correct_status = resolve_loan_status(
-                loan_dict['amount_paid'],
-                loan_dict['total_repayable'],
-                loan_dict['due_date']  # PostgreSQL date object — handled in resolve_loan_status
-            )
-
-            if correct_status != loan_dict['status']:
-                db.execute(
-                    "UPDATE loans SET status = %s WHERE id = %s",
-                    correct_status, loan_dict['loan_id']
-                )
-                loan_dict['status'] = correct_status
-            
-            # Exclude completed loans from the displayed portfolio
-            if correct_status.lower() == 'completed':
-                continue
-
             status_lower = loan_dict['status'].lower()
-            principal = loan_dict['principal']
             amount_paid = loan_dict['amount_paid']
             total_repayable = loan_dict['total_repayable']
 
@@ -104,7 +195,6 @@ def view_loans():
                 if total_repayable > 0 else 0
             )
 
-            # PostgreSQL returns date objects — use fmt_date helper
             due_formatted = fmt_date(loan_dict['due_date'])
 
             if status_lower == 'overdue':
@@ -113,12 +203,6 @@ def view_loans():
                 progress_class = "bg-error"
                 icon = "warning"
                 date_label = f"Due: {due_formatted}"
-            elif status_lower == 'completed':
-                border_color = "border-secondary"
-                status_class = "bg-secondary-container text-on-secondary-container border-secondary/20"
-                progress_class = "bg-secondary"
-                icon = "check_circle"
-                date_label = f"Paid: {due_formatted}"
             elif status_lower == 'defaulted':
                 border_color = "border-outline"
                 status_class = "bg-inverse-surface text-inverse-on-surface"
@@ -137,7 +221,7 @@ def view_loans():
                 "id": f"STW-{loan_dict['loan_id']:04d}-LO",
                 "name": loan_dict['borrower_name'],
                 "status": loan_dict['status'].title(),
-                "amount": principal,
+                "amount": loan_dict['principal'],
                 "paid": amount_paid,
                 "balance": loan_dict['balance_remaining'],
                 "rate": f"{loan_dict['interest_rate']}% APR",
@@ -148,27 +232,24 @@ def view_loans():
                 "icon": icon,
                 "date_label": date_label
             })
-
-        processed_portfolio.sort(
-            key=lambda x: (
-                # 1. Primary Sort: Push 'Paid' (True/1) below 'Due' (False/0)
-                x['date_label'].startswith('Paid:'),
-                
-                # 2. Secondary Sort: Extract and parse the string date into an actual datetime object
-                datetime.strptime(x['date_label'].split(': ')[1], '%d-%m-%Y')
-            )
-        )
+        # Already ordered by due date (soonest first) by the query.
 
         return render_template(
             'loans.html',
             active_page='loans',
             loans=processed_portfolio,
-            total_balance=total_portfolio_sum
+            total_balance=float(total_portfolio_sum)
         )
 
     except Exception as e:
+        current_app.logger.exception("view_loans failed")
         flash(f"Failed to load loans: {str(e)}", "error")
         return render_template('loans.html', active_page='loans', loans=[], total_balance=0.0)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# New loan
+# ═════════════════════════════════════════════════════════════════════════════
 
 @loans_bp.route('/loans/add', methods=['GET', 'POST'])
 @admin_required
@@ -176,121 +257,113 @@ def add_loan():
     db = get_db()
 
     if request.method == 'POST':
-        is_existing = request.form.get('is_existing') == 'true'
-        principal = float(request.form.get('principal') or 0)
-        interest_rate = float(request.form.get('interest_rate') or 0)
-
-        if principal <= 0:
-            flash("Invalid principal amount.", "error")
-            return redirect(url_for('loans.add_loan'))
-
         try:
-            # START DATABASE TRANSACTION IF APPLICABLE (e.g. db.begin() or connection context)
-            
-            # -----------------------------------------------------------------
-            # STEP 1: RESOLVE BORROWER & PREVENT CONCURRENT LOANS
-            # -----------------------------------------------------------------
+            # ── Validate everything first; nothing is written yet ──────────
+            principal = parse_amount(request.form.get('principal'), "Principal")
+            interest_rate = parse_rate(request.form.get('interest_rate'))
+            is_existing = request.form.get('is_existing') == 'true'
+
+            borrower_id = None
+            new_borrower = None
+
             if is_existing:
                 borrower_id = request.form.get('borrower_id', type=int)
                 if not borrower_id:
-                    flash("Please select a borrower.", "error")
-                    return redirect(url_for('loans.add_loan'))
+                    raise UserError("Please select a borrower.")
 
                 res_borrower = db.execute(
                     "SELECT full_name FROM borrowers WHERE id = %s", borrower_id
                 )
                 if not res_borrower:
-                    flash("Selected borrower does not exist.", "error")
-                    return redirect(url_for('loans.add_loan'))
-
+                    raise UserError("Selected borrower does not exist.")
                 borrower_name = res_borrower[0]['full_name']
+
+                # Guard against a double-click or a retry after a slow page.
+                recent = db.execute("""
+                    SELECT id FROM loans
+                    WHERE borrower_id = %s AND principal = %s
+                      AND created_at > NOW() - INTERVAL '2 minutes'
+                """, borrower_id, db_num(principal))
+                if recent:
+                    raise UserError(
+                        f"A loan of ₦{principal:,.2f} for {borrower_name} was just recorded. "
+                        "Check the loans list before adding it again."
+                    )
             else:
                 borrower_name = request.form.get('full_name', '').strip().title()
                 phone = request.form.get('phone', '').strip()
-                address = request.form.get('address', '').strip()
-                occupation = request.form.get('occupation', '').strip()
-                guarantor_name = request.form.get('guarantor_name', '').strip().title()
-                guarantor_phone = request.form.get('guarantor_phone', '').strip()
-
                 if not borrower_name:
-                    flash("Borrower name is required.", "error")
-                    return redirect(url_for('loans.add_loan'))
+                    raise UserError("Borrower name is required.")
 
-                # IDEMPOTENCY CHECK 2: Catch duplicate new borrower creation by phone within same session
-                if phone:
-                    existing_by_phone = db.execute(
-                        "SELECT id FROM borrowers WHERE phone = %s", phone
-                    )
-                    if existing_by_phone:
-                        flash("A borrower with this phone number already exists.", "error")
-                        return redirect(url_for('loans.add_loan'))
+                if phone and db.execute("SELECT id FROM borrowers WHERE phone = %s", phone):
+                    raise UserError("A borrower with this phone number already exists.")
 
-                borrower_id = db.execute("""
-                    INSERT INTO borrowers (
-                        full_name, phone, address, occupation, guarantor_name, guarantor_phone
-                    ) VALUES (%s, %s, %s, %s, %s, %s)
-                """, borrower_name, phone, address, occupation, guarantor_name, guarantor_phone)
+                new_borrower = (
+                    borrower_name,
+                    phone,
+                    request.form.get('address', '').strip(),
+                    request.form.get('occupation', '').strip(),
+                    request.form.get('guarantor_name', '').strip().title(),
+                    request.form.get('guarantor_phone', '').strip(),
+                )
 
-            # -----------------------------------------------------------------
-            # STEP 2: FINANCIAL CALCULATIONS
-            # -----------------------------------------------------------------
-            interest_amount = principal * (interest_rate / 100)
+            interest_amount = (principal * interest_rate / Decimal('100')).quantize(MONEY, rounding=ROUND_HALF_UP)
             total_repayable = principal + interest_amount
             loan_start_date = date.today()
-            due_date = loan_start_date + timedelta(days=30)
+            due_date = loan_start_date + timedelta(days=LOAN_TERM_DAYS)
             user_id = session.get('user_id')
 
-            # -----------------------------------------------------------------
-            # STEP 3: INSERT LOAN RECORD
-            # -----------------------------------------------------------------
-            new_loan_id = db.execute("""
-                INSERT INTO loans (
-                    borrower_id, principal, interest_rate, interest_amount,
-                    total_repayable, balance_remaining,
-                    loan_start_date, due_date, created_by
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """, borrower_id, principal, interest_rate, interest_amount,
-                total_repayable, total_repayable,
-                loan_start_date, due_date, user_id
-            )
+            # ── Write everything, or nothing ───────────────────────────────
+            with transaction(db):
+                if new_borrower:
+                    borrower_id = db.execute("""
+                        INSERT INTO borrowers (
+                            full_name, phone, address, occupation, guarantor_name, guarantor_phone
+                        ) VALUES (%s, %s, %s, %s, %s, %s)
+                    """, *new_borrower)
 
-            # -----------------------------------------------------------------
-            # STEP 4: LOG TRANSACTION
-            # -----------------------------------------------------------------
-            db.execute("""
-                INSERT INTO transactions (
-                    transaction_type, amount, description, reference_id, reference_table, created_by
-                ) VALUES ('loan_disbursement', %s, %s, %s, 'loans', %s)
-            """,
-                principal,
-                f"Loan of ₦{principal:,.2f} disbursed to {borrower_name} at {interest_rate}% APR.",
-                new_loan_id,
-                user_id
-            )
+                new_loan_id = db.execute("""
+                    INSERT INTO loans (
+                        borrower_id, principal, interest_rate, interest_amount,
+                        total_repayable, balance_remaining,
+                        loan_start_date, due_date, created_by
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, borrower_id, db_num(principal), db_num(interest_rate), db_num(interest_amount),
+                    db_num(total_repayable), db_num(total_repayable),
+                    loan_start_date, due_date, user_id)
 
-            # -----------------------------------------------------------------
-            # STEP 5: UPDATE BORROWER LOAN METRICS
-            # -----------------------------------------------------------------
-            db.execute(
-                "UPDATE borrowers SET total_loan = total_loan + 1 WHERE id = %s", borrower_id
-            )
+                if not borrower_id or not new_loan_id:
+                    raise RuntimeError("The database did not return the new record's id.")
 
-            # -----------------------------------------------------------------
-            # STEP 6: APPLY STAMP DUTY FEE
-            # -----------------------------------------------------------------
-            if principal > 9999:
                 db.execute("""
-                    INSERT INTO fees (loan_id, fee_type, amount, payer_type, payer_id)
-                    VALUES (%s, 'stamp duty', 50.0, 'borrower', %s)
-                """, new_loan_id, borrower_id)
+                    INSERT INTO transactions (
+                        transaction_type, amount, description, reference_id, reference_table, created_by
+                    ) VALUES ('loan_disbursement', %s, %s, %s, 'loans', %s)
+                """,
+                    db_num(principal),
+                    f"Loan of ₦{principal:,.2f} disbursed to {borrower_name} at {interest_rate}% APR.",
+                    new_loan_id,
+                    user_id)
 
-            # COMMIT TRANSACTION HERE (e.g. db.commit())
+                db.execute(
+                    "UPDATE borrowers SET total_loan = total_loan + 1 WHERE id = %s", borrower_id
+                )
+
+                if principal > STAMP_DUTY_THRESHOLD:
+                    db.execute("""
+                        INSERT INTO fees (loan_id, fee_type, amount, payer_type, payer_id,
+                                          is_refunded, refund_date)
+                        VALUES (%s, 'stamp duty', %s, 'borrower', %s, FALSE, NULL)
+                    """, new_loan_id, db_num(STAMP_DUTY_AMOUNT), borrower_id)
 
             flash(f"Loan disbursed successfully for {borrower_name}.", "success")
             return redirect(url_for('loans.view_loans'))
 
+        except UserError as e:
+            flash(str(e), "error")
+            return redirect(url_for('loans.add_loan'))
         except Exception as e:
-            # ROLLBACK TRANSACTION HERE (e.g. db.rollback())
+            current_app.logger.exception("add_loan failed")
             flash(f"Database error: {str(e)}", "error")
             return redirect(url_for('loans.add_loan'))
 
@@ -304,82 +377,76 @@ def add_loan():
 
     return render_template('add_loan.html', active_page='loans', existing_borrowers=historical_borrowers_list)
 
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Repayment
+# ═════════════════════════════════════════════════════════════════════════════
+
 @loans_bp.route('/loans/<int:loan_id>/repayment', methods=['GET', 'POST'])
 @admin_required
 def record_repayment(loan_id):
     db = get_db()
 
     if request.method == 'POST':
-        payment = float(request.form.get('payment_amount') or 0)
-        payment_method = request.form.get('payment_method', 'Bank Transfer')
-        notes = request.form.get('notes', '').strip()
-
-        if payment <= 0:
-            flash("Payment amount must be greater than zero.", "error")
-            return redirect(url_for('loans.record_repayment', loan_id=loan_id))
-
         try:
-            res_loan = db.execute("""
-                SELECT 
-                    l.id, l.principal, l.total_repayable, l.amount_paid,
-                    l.balance_remaining, l.due_date, l.status,
-                    b.full_name as borrower_name, l.borrower_id
-                FROM loans l
-                JOIN borrowers b ON l.borrower_id = b.id
-                WHERE l.id = %s
-            """, loan_id)
+            payment = parse_amount(request.form.get('payment_amount'), "Payment amount")
+            payment_method = request.form.get('payment_method', 'Bank Transfer')
+            notes = request.form.get('notes', '').strip()
+            user_id = session.get('user_id')
 
-            loan = res_loan[0] if res_loan else None
+            with transaction(db):
+                # Lock the loan so two payments can't be applied to the same balance.
+                res_loan = db.execute("""
+                    SELECT l.id, l.total_repayable, l.amount_paid, l.due_date,
+                           b.full_name AS borrower_name
+                    FROM loans l
+                    JOIN borrowers b ON l.borrower_id = b.id
+                    WHERE l.id = %s
+                    FOR UPDATE OF l
+                """, loan_id)
 
-            if not loan:
-                flash("Loan record not found.", "error")
-                return redirect(url_for('loans.view_loans'))
+                if not res_loan:
+                    raise UserError("Loan record not found.", 'loans.view_loans')
+                loan = res_loan[0]
 
-            if loan['status'] == 'completed':
-                flash("This loan is already fully repaid.", "error")
-                return redirect(url_for('loans.view_loans'))
+                total_repayable = to_money(loan['total_repayable'])
+                amount_paid = to_money(loan['amount_paid'])
 
-            # Accept the full payment — no cap
-            new_amount_paid = loan['amount_paid'] + payment
+                if resolve_loan_status(amount_paid, total_repayable, loan['due_date']) == 'completed':
+                    raise UserError("This loan is already fully repaid.", 'loans.view_loans')
 
-            # Overpayment amount — could be a tip, penalty, or overdue charge
-            overpayment = max(0.0, new_amount_paid - loan['total_repayable'])
+                # The full payment is accepted. Anything above what's owed is
+                # recorded as an overpayment (tip, penalty or overdue charge).
+                new_amount_paid = amount_paid + payment
+                overpayment = max(Decimal('0'), new_amount_paid - total_repayable)
+                new_balance = max(Decimal('0'), total_repayable - new_amount_paid)
+                new_status = resolve_loan_status(new_amount_paid, total_repayable, loan['due_date'])
 
-            # Balance floors at 0 — never goes negative in the DB
-            new_balance = max(0.0, loan['total_repayable'] - new_amount_paid)
+                db.execute("""
+                    UPDATE loans
+                    SET amount_paid = %s, balance_remaining = %s, status = %s
+                    WHERE id = %s
+                """, db_num(new_amount_paid), db_num(new_balance), new_status, loan_id)
 
-            new_status = resolve_loan_status(
-                new_amount_paid, loan['total_repayable'], loan['due_date']
-            )
+                extra_note = (
+                    f" Includes ₦{overpayment:,.2f} above total repayable (tip/penalty/overdue charge)."
+                    if overpayment > 0 else ""
+                )
 
-            db.execute("""
-                UPDATE loans 
-                SET amount_paid = %s, balance_remaining = %s, status = %s
-                WHERE id = %s
-            """, new_amount_paid, new_balance, new_status, loan_id)
-
-            # Build description — note overpayment if present
-            if overpayment > 0:
-                extra_note = (f" Includes ₦{overpayment:,.2f} above total repayable "
-                            f"(tip/penalty/overdue charge).")
-            else:
-                extra_note = ""
-
-            db.execute("""
-                INSERT INTO transactions (
-                    transaction_type, amount, description, 
-                    reference_id, reference_table, created_by
-                ) VALUES ('repayment', %s, %s, %s, 'loans', %s)
-            """, 
-                payment,
-                (f"Repayment of ₦{payment:,.2f} on loan #{loan_id:04d} "
-                f"by {loan['borrower_name']} via {payment_method}. "
-                f"Balance: ₦{new_balance:,.2f}. Status → {new_status}."
-                + extra_note
-                + (f" Note: {notes}" if notes else "")),
-                loan_id,
-                session.get('user_id')
-            )
+                db.execute("""
+                    INSERT INTO transactions (
+                        transaction_type, amount, description,
+                        reference_id, reference_table, created_by
+                    ) VALUES ('repayment', %s, %s, %s, 'loans', %s)
+                """,
+                    db_num(payment),
+                    (f"Repayment of ₦{payment:,.2f} on loan #{loan_id:04d} "
+                     f"by {loan['borrower_name']} via {payment_method}. "
+                     f"Balance: ₦{new_balance:,.2f}. Status → {new_status}."
+                     + extra_note
+                     + (f" Note: {notes}" if notes else "")),
+                    loan_id,
+                    user_id)
 
             status_msg = " Loan marked as completed!" if new_status == 'completed' else ""
             overpay_msg = f" ₦{overpayment:,.2f} recorded as extra payment." if overpayment > 0 else ""
@@ -389,14 +456,21 @@ def record_repayment(loan_id):
             )
             return redirect(url_for('loans.view_loans'))
 
+        except UserError as e:
+            flash(str(e), "error")
+            if e.endpoint:
+                return redirect(url_for(e.endpoint))
+            return redirect(url_for('loans.record_repayment', loan_id=loan_id))
         except Exception as e:
+            current_app.logger.exception("record_repayment failed")
             flash(f"Database error: {str(e)}", "error")
             return redirect(url_for('loans.record_repayment', loan_id=loan_id))
 
-    # --- GET REQUEST HANDLER (Fix for 500 error) ---
-    # --- GET Request Handler ---
+    # --- GET request ---
+    sync_loan_statuses(db)
+
     res_loan = db.execute("""
-        SELECT 
+        SELECT
             l.id, l.principal, l.total_repayable, l.amount_paid,
             l.balance_remaining, l.due_date, l.status,
             b.full_name as borrower_name, b.occupation, b.phone,
@@ -412,12 +486,11 @@ def record_repayment(loan_id):
         flash("Loan record not found.", "error")
         return redirect(url_for('loans.view_loans'))
 
-    # Fetch repayment history using your exact transactions schema
     repayment_history = db.execute("""
         SELECT amount, created_at, description
         FROM transactions
-        WHERE reference_id = %s 
-          AND reference_table = 'loans' 
+        WHERE reference_id = %s
+          AND reference_table = 'loans'
           AND transaction_type = 'repayment'
         ORDER BY created_at DESC
     """, loan_id)
@@ -425,216 +498,89 @@ def record_repayment(loan_id):
     return render_template('record_repayment.html', loan=loan, repayment_history=repayment_history)
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# Rollover
+# ═════════════════════════════════════════════════════════════════════════════
+
 @loans_bp.route('/loans/<int:loan_id>/rollover', methods=['POST'])
 @admin_required
 def roll_over_loan(loan_id):
-
     db = get_db()
 
     try:
-        # =====================================================
-        # 1. FETCH THE EXISTING LOAN
-        # =====================================================
-
-        res_loan = db.execute("""
-            SELECT
-                id,
-                principal,
-                interest_rate,
-                interest_amount,
-                total_repayable,
-                amount_paid,
-                balance_remaining,
-                status,
-                borrower_id
-            FROM loans
-            WHERE id = %s
-        """, loan_id)
-
-        loan = res_loan[0] if res_loan else None
-
-        if not loan:
-            flash("Loan not found.", "error")
-            # return redirect(url_for('loans.index'))
-            return redirect(url_for('loans.view_loans'))
-
-        # Completed loans cannot be rolled over
-        if loan['status'] == 'completed':
-            flash("A completed loan cannot be rolled over.", "error")
-            return redirect(url_for(
-                'loans.record_repayment',
-                loan_id=loan_id
-            ))
-
-        # =====================================================
-        # 2. CALCULATE THE OUTSTANDING AMOUNT
-        # =====================================================
-
-        total_repayable = Decimal(str(loan['total_repayable']))
-        amount_paid = Decimal(str(loan['amount_paid']))
-        interest_rate = Decimal(str(loan['interest_rate']))
-
-        money = Decimal('0.01')
-
-        # Outstanding balance includes unpaid principal
-        # and unpaid interest.
-        amount_rolled = (
-            total_repayable - amount_paid
-        ).quantize(money, rounding=ROUND_HALF_UP)
-
-        if amount_rolled <= 0:
-            flash("There is no outstanding balance to roll over.", "error")
-            return redirect(url_for(
-                'loans.record_repayment',
-                loan_id=loan_id
-            ))
-
-        if interest_rate < 0:
-            flash("Invalid loan interest rate.", "error")
-            return redirect(url_for(
-                'loans.record_repayment',
-                loan_id=loan_id
-            ))
-
-        # =====================================================
-        # 3. CALCULATE NEW INTEREST AND REPAYABLE AMOUNT
-        # =====================================================
-
-        new_interest = (
-            amount_rolled * interest_rate / Decimal('100')
-        ).quantize(money, rounding=ROUND_HALF_UP)
-
-        new_repayable = (
-            amount_rolled + new_interest
-        ).quantize(money, rounding=ROUND_HALF_UP)
-
-        # =====================================================
-        # 4. DETERMINE ROLLOVER NUMBER
-        # =====================================================
-
-        res_roll = db.execute("""
-            SELECT COALESCE(MAX(roll_num), 0) + 1 AS next_roll
-            FROM roll_over
-            WHERE loan_id = %s
-        """, loan_id)
-
-        roll_num = res_roll[0]['next_roll']
-
-        # =====================================================
-        # 5. SET NEW REPAYMENT PERIOD
-        # =====================================================
-
-        rollover_date = date.today()
-        new_due_date = rollover_date + timedelta(days=30)
-
-        previous_status = loan['status']
-        new_status = 'active'
-
         user_id = session.get('user_id')
 
-        # =====================================================
-        # 6. CONVERT DECIMAL VALUES FOR CS50 SQL
-        # =====================================================
+        with transaction(db):
+            res_loan = db.execute("""
+                SELECT id, interest_rate, total_repayable, amount_paid, due_date
+                FROM loans
+                WHERE id = %s
+                FOR UPDATE
+            """, loan_id)
 
-        # Keep Decimal for calculations.
-        # Convert to strings only when passing monetary
-        # values into db.execute().
+            if not res_loan:
+                raise UserError("Loan not found.", 'loans.view_loans')
+            loan = res_loan[0]
 
-        amount_paid_db = str(amount_paid)
-        amount_rolled_db = str(amount_rolled)
-        interest_rate_db = str(interest_rate)
-        new_interest_db = str(new_interest)
-        new_repayable_db = str(new_repayable)
+            total_repayable = to_money(loan['total_repayable'])
+            amount_paid = to_money(loan['amount_paid'])
+            interest_rate = Decimal(str(loan['interest_rate']))
 
-        # =====================================================
-        # 7. INSERT ROLLOVER HISTORY
-        # =====================================================
+            if resolve_loan_status(amount_paid, total_repayable, loan['due_date']) == 'completed':
+                raise UserError("A completed loan cannot be rolled over.")
 
-        db.execute("""
-            INSERT INTO roll_over (
+            # Everything still owed, unpaid principal and unpaid interest alike.
+            amount_rolled = (total_repayable - amount_paid).quantize(MONEY, rounding=ROUND_HALF_UP)
+            if amount_rolled <= 0:
+                raise UserError("There is no outstanding balance to roll over.")
+            if interest_rate < 0:
+                raise UserError("Invalid loan interest rate.")
+
+            new_interest = (amount_rolled * interest_rate / Decimal('100')).quantize(MONEY, rounding=ROUND_HALF_UP)
+            new_repayable = (amount_rolled + new_interest).quantize(MONEY, rounding=ROUND_HALF_UP)
+
+            roll_num = db.execute("""
+                SELECT COALESCE(MAX(roll_num), 0) + 1 AS next_roll
+                FROM roll_over WHERE loan_id = %s
+            """, loan_id)[0]['next_roll']
+
+            rollover_date = date.today()
+            new_due_date = rollover_date + timedelta(days=LOAN_TERM_DAYS)
+
+            db.execute("""
+                INSERT INTO roll_over (
+                    loan_id, roll_num, amount_paid, amount_rolled,
+                    interest_rate, new_interest, new_repayable, rollover_date
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """, loan_id, roll_num, db_num(amount_paid), db_num(amount_rolled),
+                db_num(interest_rate), db_num(new_interest), db_num(new_repayable), rollover_date)
+
+            db.execute("""
+                UPDATE loans
+                SET principal = %s,
+                    interest_amount = %s,
+                    total_repayable = %s,
+                    amount_paid = 0,
+                    balance_remaining = %s,
+                    loan_start_date = %s,
+                    due_date = %s,
+                    status = 'active'
+                WHERE id = %s
+            """, db_num(amount_rolled), db_num(new_interest), db_num(new_repayable),
+                db_num(new_repayable), rollover_date, new_due_date, loan_id)
+
+            db.execute("""
+                INSERT INTO transactions (
+                    transaction_type, amount, description,
+                    reference_id, reference_table, created_by
+                ) VALUES ('rollover', %s, %s, %s, 'loans', %s)
+            """,
+                db_num(amount_rolled),
+                (f"Loan rollover #{roll_num}. "
+                 f"Outstanding balance rolled over: ₦{amount_rolled:,.2f}. "
+                 f"New interest: ₦{new_interest:,.2f}."),
                 loan_id,
-                roll_num,
-                amount_paid,
-                amount_rolled,
-                interest_rate,
-                new_interest,
-                new_repayable,
-                rollover_date,
-                previous_status,
-                new_status
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-            loan_id,
-            roll_num,
-            amount_paid_db,
-            amount_rolled_db,
-            interest_rate_db,
-            new_interest_db,
-            new_repayable_db,
-            rollover_date,
-            previous_status,
-            new_status
-        )
-
-        # =====================================================
-        # 8. UPDATE THE EXISTING LOAN
-        # =====================================================
-
-        db.execute("""
-            UPDATE loans
-            SET
-                principal = %s,
-                interest_amount = %s,
-                total_repayable = %s,
-                amount_paid = 0,
-                balance_remaining = %s,
-                loan_start_date = %s,
-                due_date = %s,
-                status = 'active'
-            WHERE id = %s
-        """,
-            amount_rolled_db,
-            new_interest_db,
-            new_repayable_db,
-            new_repayable_db,
-            rollover_date,
-            new_due_date,
-            loan_id
-        )
-
-        # =====================================================
-        # 9. RECORD THE ROLLOVER IN TRANSACTIONS
-        # =====================================================
-
-        description = (
-            f"Loan rollover #{roll_num}. "
-            f"Outstanding balance rolled over: ₦{amount_rolled:,.2f}. "
-            f"New interest: ₦{new_interest:,.2f}."
-        )
-
-        db.execute("""
-            INSERT INTO transactions (
-                transaction_type,
-                amount,
-                description,
-                reference_id,
-                reference_table,
-                created_by
-            )
-            VALUES (%s, %s, %s, %s, %s, %s)
-        """,
-            'rollover',
-            amount_rolled_db,
-            description,
-            loan_id,
-            'loans',
-            user_id
-        )
-
-        # =====================================================
-        # 10. SUCCESS MESSAGE
-        # =====================================================
+                user_id)
 
         flash(
             f"Loan successfully rolled over! "
@@ -643,17 +589,14 @@ def roll_over_loan(loan_id):
             f"New due date: {new_due_date.strftime('%d %b %Y')}.",
             "success"
         )
+        return redirect(url_for('loans.record_repayment', loan_id=loan_id))
 
-        return redirect(url_for(
-            'loans.record_repayment',
-            loan_id=loan_id
-        ))
-
+    except UserError as e:
+        flash(str(e), "error")
+        if e.endpoint:
+            return redirect(url_for(e.endpoint))
+        return redirect(url_for('loans.record_repayment', loan_id=loan_id))
     except Exception as e:
-
+        current_app.logger.exception("roll_over_loan failed")
         flash(f"Rollover failed: {str(e)}", "error")
-
-        return redirect(url_for(
-            'loans.record_repayment',
-            loan_id=loan_id
-        ))
+        return redirect(url_for('loans.record_repayment', loan_id=loan_id))
