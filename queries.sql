@@ -328,10 +328,26 @@ CROSS JOIN overpayment_summary o;
 
 
 -- =============================================================================
-INSERT INTO TRANSACTIONS
+-- INSERT INTO TRANSACTIONS
 -- ==============================================================================
+-- Insert Repayment transaction
+INSERT INTO transactions (
+    transaction_type,
+    amount,
+    description,
+    reference_id,
+    reference_table,
+    created_by
+) VALUES (
+    'repayment',
+    3000.00,
+    'Repayment of ₦3,000 interest by Iornyagh Martins on the missed contribution of August',
+    68,          -- target id (or NULL if not tied to a single member)
+    'contributions',
+    1            -- admin/user members.id recording the transaction
+);
 
--- Insert into transactions table
+-- Insert  Memeber expense transaction
 INSERT INTO transactions (
     transaction_type,
     amount,
@@ -343,7 +359,24 @@ INSERT INTO transactions (
     'expense',
     5000.00,
     'Data allowance for member',
-    12,          -- target members.id (or NULL if not tied to a single member)
+    5,          -- target id (or NULL if not tied to a single member)
     'members',
+    1            -- admin/user id recording the transaction
+);
+
+-- Insert new member registration fee
+INSERT INTO transactions (
+    transaction_type,
+    amount,
+    description,
+    reference_id,
+    reference_table,
+    created_by
+) VALUES (
+    'registration',
+    5000.00,
+    'Registration of ₦5,000 paid by Omaji Samuel for Joining Club',
+    15,          -- target id (or NULL if not tied to a single member)
+    'contributions',
     1            -- admin/user members.id recording the transaction
 );
