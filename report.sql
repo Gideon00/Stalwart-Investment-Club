@@ -28,6 +28,23 @@ SELECT
 
 FROM loans GROUP BY status ORDER BY status;
 
+-- ===========================================================
+-- Individual contribution
+-- ===========================================================
+SELECT
+    m.id,
+    m.full_name,
+    COALESCE(SUM(c.amount), 0) AS total_contributions,
+    COUNT(c.id) AS contribution_count
+FROM members m
+LEFT JOIN contributions c
+    ON c.member_id = m.id
+GROUP BY
+    m.id,
+    m.full_name
+ORDER BY
+    total_contributions DESC;
+
 -- ===================================================================================
 -- INTEREST CALCULATION
 -- Completed loans only
